@@ -77,6 +77,7 @@ input[type=file]{display:none}
 <input type="file" id="inCamera" accept="image/*" capture="environment">
 <input type="file" id="inGaleria" accept="image/*" multiple>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -110,6 +111,10 @@ function toast(t, tipo="ok"){
   e.style.background = tipo=="err" ? "#b3261e" : tipo=="warn" ? "#9a6200" : "#2e7d4f"; e.style.color = "#fff";
   e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(()=> e.style.display="none", tipo=="err"?5000:2800);
 }
+/* Miniatura de foto: ainda no Supabase (link temporário) ou já arquivada no SharePoint */
+const fotoTile = (f, remover) => f.url
+  ? `<div class="foto"><a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="foto" loading="lazy"></a>${remover ? `<button class="x" data-id="${esc(f.id)}" aria-label="Remover">✕</button>` : ""}</div>`
+  : `<div class="foto" style="display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;padding:6px">${f.sharepoint ? `<a href="${esc(f.sharepoint)}" target="_blank" rel="noopener">Arquivada no SharePoint</a>` : "Foto indisponível"}</div>`;
 async function ocupado(fn){ $("#carregando").style.display="flex"; try{ return await fn(); } finally { $("#carregando").style.display="none"; } }
 class ErroRegra extends Error {}
 
@@ -268,8 +273,146 @@ const apiDemo = (() => {
   };
 })();
 
-/* Camada ativa. Depois da TI: const api = apiSupabase ou apiGraph (mesmas funções). */
-const api = apiDemo;
+/* =====================================================================
+   CAMADA DE DADOS — Supabase (base compartilhada)
+   Regras de verdade ficam no banco (supabase-schema.sql). Aqui só traduz.
+   Chave publishable: pública por projeto; o acesso é protegido por login + RLS.
+   NUNCA colocar aqui a chave secret/service_role.
+   ===================================================================== */
+const SB_URL = "https://tbugohwwqfgwypzlqgin.supabase.co";
+const SB_KEY = "sb_publishable_nN6zzC3fAkk8S7e3VTDR3w_djrxQlO1";
+const BUCKET = "fotos";
+
+const apiSupabase = (() => {
+  let sb = null, me = null;
+  const cli = () => {
+    if(sb) return sb;
+    if(!window.supabase) throw new ErroRegra("Não foi possível carregar a biblioteca de login. Verifique a internet e recarregue a página.");
+    sb = window.supabase.createClient(SB_URL, SB_KEY);
+    return sb;
+  };
+  // Traduz erros do banco para mensagens de operação
+  const traduz = (e, ctx) => {
+    if(!e) return null;
+    const m = e.message || String(e);
+    if(e.code == "23505") return new ErroRegra(ctx?.dup || "Registro já existe.");
+    if(e.code == "23514") return new ErroRegra("Valor fora da faixa permitida. Confira medidas, peso e códigos.");
+    if(e.code == "42501" || /row-level security/i.test(m)) return new ErroRegra("Sem permissão para esta operação.");
+    if(e.code == "P0001") return new ErroRegra(m);
+    if(/Failed to fetch|NetworkError/i.test(m)) return new ErroRegra("Sem conexão com a internet. Tente de novo.");
+    return new ErroRegra(m);
+  };
+  const ok = (r, ctx) => { if(r.error) throw traduz(r.error, ctx); return r.data; };
+  async function montarUsuario(user){
+    if(!user) return null;
+    const email = (user.email || "").toLowerCase();
+    const apr = ok(await cli().from("aprovadores").select("email").eq("email", email).maybeSingle());
+    me = {email, aprovador: !!apr, precisaTrocar: !(user.user_metadata && user.user_metadata.senha_definida)};
+    return me;
+  }
+  async function urlsFotos(lista){
+    const noStorage = lista.filter(f => !f.arquivado_em);
+    let assinadas = {};
+    if(noStorage.length){
+      const r = await cli().storage.from(BUCKET).createSignedUrls(noStorage.map(f => f.caminho), 3600);
+      if(!r.error) r.data.forEach(x => { if(x.signedUrl) assinadas[x.path] = x.signedUrl; });
+    }
+    return lista.map(f => ({id:f.id, criado_por:f.criado_por,
+      url: f.arquivado_em ? null : assinadas[f.caminho] || null,
+      sharepoint: f.arquivado_em ? f.arquivo_sharepoint : null}));
+  }
+  return {
+    modo: "supabase",
+    async sessao(){ const {data} = await cli().auth.getSession(); return data.session ? montarUsuario(data.session.user) : null; },
+    async entrar(email, senha){
+      email = String(email||"").trim().toLowerCase();
+      if(!email || !senha) throw new ErroRegra("Informe e-mail e senha.");
+      const r = await cli().auth.signInWithPassword({email, password:senha});
+      if(r.error) throw new ErroRegra(/invalid/i.test(r.error.message) ? "E-mail ou senha incorretos." : r.error.message);
+      return montarUsuario(r.data.user);
+    },
+    async trocarSenha(nova){
+      if(!nova || nova.length < 8) throw new ErroRegra("A nova senha precisa ter pelo menos 8 caracteres.");
+      const r = await cli().auth.updateUser({password:nova, data:{senha_definida:true}});
+      if(r.error) throw new ErroRegra(/different from the old/i.test(r.error.message) ? "A nova senha precisa ser diferente da senha inicial." : r.error.message);
+      return montarUsuario(r.data.user);
+    },
+    async sair(){ await cli().auth.signOut(); me = null; },
+    async material(cod){ return ok(await cli().from("material").select("*").eq("cod_produto", cod).maybeSingle()); },
+    async reservar(cod, origem){
+      const r = await cli().from("material").insert({cod_produto:cod, origem}).select().single();
+      if(r.error){
+        if(r.error.code == "23505"){ const m = await this.material(cod); throw new ErroRegra("Este SKU acabou de ser reservado por " + (m ? m.coletado_por : "outro conferente") + "."); }
+        throw traduz(r.error);
+      }
+      return r.data;
+    },
+    async salvarMedidas(cod, v){
+      const d = ok(await cli().from("material").update({altura_cm:+v.altura_cm.toFixed(1), largura_cm:+v.largura_cm.toFixed(1),
+        comprimento_cm:+v.comprimento_cm.toFixed(1), peso_bruto_kg:+v.peso_bruto_kg.toFixed(3), irregular:!!v.irregular}).eq("cod_produto", cod).select("cod_produto"));
+      if(!d.length) throw new ErroRegra("Esta coleta não está aberta para você.");
+    },
+    async fotos(cod){ return urlsFotos(ok(await cli().from("foto").select("*").eq("cod_produto", cod).order("criado_em"))); },
+    async enviarFoto(cod, blob){
+      const caminho = cod + "/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)) + ".jpg";
+      const up = await cli().storage.from(BUCKET).upload(caminho, blob, {contentType:"image/jpeg", upsert:false});
+      if(up.error) throw traduz(up.error);
+      const r = await cli().from("foto").insert({cod_produto:cod, caminho}).select("id").single();
+      if(r.error){ await cli().storage.from(BUCKET).remove([caminho]); throw traduz(r.error); }
+      return r.data.id;
+    },
+    async apagarFoto(cod, id){
+      const f = ok(await cli().from("foto").select("caminho").eq("id", id).maybeSingle());
+      if(!f) return;
+      const d = ok(await cli().from("foto").delete().eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Você não pode remover esta foto.");
+      await cli().storage.from(BUCKET).remove([f.caminho]);
+    },
+    async oems(cod){ return ok(await cli().from("oem").select("*").eq("cod_produto", cod).order("registrado_em")); },
+    async addOem(cod, o){
+      ok(await cli().from("oem").insert({cod_produto:cod, fabricante:o.fabricante, pn_oem:o.pn_oem, possui_cadastro:o.possui_cadastro, cod_cadastro_oem:o.cod_cadastro_oem}),
+        {dup: o.fabricante + " · " + o.pn_oem + " já está registrado para este SKU."});
+    },
+    async removerOem(cod, id){
+      const d = ok(await cli().from("oem").delete().eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Você não pode remover este fabricante.");
+    },
+    async definirPnFornecedor(cod, pn){ ok(await cli().rpc("definir_pn_fornecedor", {p_cod:cod, p_pn:pn})); },
+    async enviar(cod, {openbox, pn_fornecedor}){
+      const temOem = (await this.oems(cod)).length > 0;
+      if(!openbox && temOem) throw new ErroRegra("Há fabricantes registrados, mas a coleta está marcada como não OpenBox.");
+      const d = ok(await cli().from("material").update({status:"ENVIADO", openbox:!!openbox, pn_fornecedor: openbox ? pn_fornecedor : null})
+        .eq("cod_produto", cod).select("qtd_fotos"));
+      if(!d.length) throw new ErroRegra("Esta coleta não está aberta para você.");
+      return d[0].qtd_fotos;
+    },
+    async apontarDivergencia(cod, texto){
+      if(!texto) throw new ErroRegra("Descreva o que está diferente.");
+      ok(await cli().from("divergencia").insert({cod_produto:cod, descricao:texto}));
+    },
+    async minhas(){ return ok(await cli().from("material").select("*").eq("coletado_por", me.email).order("atualizado_em", {ascending:false}).limit(200)); },
+    async contarHoje(){
+      const ini = new Date(); ini.setHours(0,0,0,0);
+      const r = await cli().from("material").select("cod_produto", {count:"exact", head:true}).eq("coletado_por", me.email).gte("coletado_em", ini.toISOString());
+      return r.count || 0;
+    },
+    async fila(status){ return ok(await cli().from("material").select("*").eq("status", status).order("coletado_em").limit(500)); },
+    async decidir(cod, status, motivo){
+      if(status == "DEVOLVIDO" && !motivo) throw new ErroRegra("Informe o motivo da devolução.");
+      const campos = {status}; if(status == "DEVOLVIDO") campos.motivo_devolucao = motivo;
+      const d = ok(await cli().from("material").update(campos).eq("cod_produto", cod).select("cod_produto"));
+      if(!d.length) throw new ErroRegra("Só o aprovador pode fazer isso.");
+    },
+    async divergencias(){ return ok(await cli().from("divergencia").select("*").eq("status", "ABERTA").order("apontado_em")); },
+    async resolverDivergencia(id, decisao){
+      const d = ok(await cli().from("divergencia").update({status:"RESOLVIDA", decisao: decisao || null}).eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Só o aprovador pode fazer isso.");
+    }
+  };
+})();
+
+/* Camada ativa: base compartilhada. "?demo=1" no endereço força o modo demonstração. */
+const api = (/[?&]demo=1\b/.test(location.search) || !SB_URL || !SB_KEY) ? apiDemo : apiSupabase;
 
 /* =====================================================================
    TELAS
@@ -299,19 +442,46 @@ document.addEventListener("click", e => {
 
 /* ---------- Entrar ---------- */
 tela.entrar = async () => {
+  const demo = api.modo == "demo";
   quadro({titulo:"Entrar", inicio:false, html:`
     <div class="card">
-      <div class="small">${api.modo=="demo" ? "Modo demonstração: informe um e-mail para identificar quem coleta. Sem senha." : "Acesso restrito à equipe."}</div>
+      <div class="small">${demo ? "Modo demonstração: informe um e-mail para identificar quem coleta. Sem senha." : "Acesso restrito à equipe do almoxarifado. Entre com o seu e-mail corporativo."}</div>
       <label>E-mail</label><input type="email" id="email" autocomplete="username" placeholder="nome@oceanpact.com">
+      ${demo ? "" : `<label>Senha</label><input type="password" id="senha" autocomplete="current-password">`}
       <div id="msg"></div>
     </div>
-    <button class="btn pri" id="go">Entrar</button>`});
+    <button class="btn pri" id="go">Entrar</button>
+    ${demo ? "" : `<p class="small">Primeiro acesso: use a senha inicial que você recebeu. O app vai pedir para você criar a sua.</p>`}`});
   const go = async () => {
-    try{ U = await api.entrar($("#email").value); ir("inicio"); }
+    $("#go").disabled = true; $("#msg").innerHTML = "";
+    try{ U = await api.entrar($("#email").value, $("#senha") ? $("#senha").value : ""); ir(U.precisaTrocar ? "trocarSenha" : "inicio"); }
+    catch(e){ $("#msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    finally{ if($("#go")) $("#go").disabled = false; }
+  };
+  $("#go").onclick = go;
+  ["#email","#senha"].forEach(s => { if($(s)) $(s).onkeydown = e => { if(e.key=="Enter") go(); }; });
+  $("#email").focus();
+};
+
+/* ---------- Troca obrigatória da senha inicial ---------- */
+tela.trocarSenha = async () => {
+  quadro({titulo:"Criar sua senha", inicio:false, html:`
+    <div class="card">
+      <div class="small">Primeiro acesso de <b>${esc(U.email)}</b>. Crie uma senha só sua, com pelo menos 8 caracteres. A senha inicial deixa de valer.</div>
+      <label>Nova senha</label><input type="password" id="s1" autocomplete="new-password">
+      <label>Repita a nova senha</label><input type="password" id="s2" autocomplete="new-password">
+      <div id="msg"></div>
+    </div>
+    <button class="btn pri" id="go">Salvar senha e continuar</button>
+    <button class="btn sec" id="sair">Sair</button>`});
+  $("#go").onclick = async () => {
+    const a = $("#s1").value, b = $("#s2").value;
+    if(a != b){ $("#msg").innerHTML = `<div class="msg err">As duas senhas não conferem.</div>`; return; }
+    try{ U = await ocupado(() => api.trocarSenha(a)); toast("Senha criada."); ir("inicio"); }
     catch(e){ $("#msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   };
-  $("#go").onclick = go; $("#email").onkeydown = e => { if(e.key=="Enter") go(); };
-  $("#email").focus();
+  $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
+  $("#s1").focus();
 };
 
 /* ---------- Início ---------- */
@@ -445,7 +615,7 @@ tela.coleta = async () => {
   const desenhar = async () => {
     const fs = await api.fotos(S.cod); nFotos = fs.length;
     $("#nf").innerHTML = nFotos >= LIM.fotosMin ? `<span class="tag t-ok">${nFotos} gravada(s)</span>` : `<span class="tag t-err">${nFotos} de ${LIM.fotosMin}</span>`;
-    $("#grade").innerHTML = fs.map(f => `<div class="foto"><img src="${f.url}" alt="foto"><button class="x" data-id="${f.id}" aria-label="Remover">✕</button></div>`).join("");
+    $("#grade").innerHTML = fs.map(f => fotoTile(f, true)).join("");
     validar();
   };
   $("#grade").onclick = async e => {
@@ -557,7 +727,7 @@ tela.resumo = async () => {
       <div class="kv"><span>Origem</span><b>${m.origem == "IR" ? "Inventário rotativo" : "Recebimento"}</b></div>
     </div>
     ${S.ob && oems.length ? `<div class="card"><h3>Fabricantes</h3>${oems.map(o=>`<div class="oem"><span>${esc(o.fabricante)} · ${esc(o.pn_oem)} · ${o.possui_cadastro ? "cadastro " + esc(o.cod_cadastro_oem) : "sem cadastro"}</span></div>`).join("")}</div>` : ""}
-    <div class="fotos" style="margin-bottom:12px">${fs.map(f=>`<div class="foto"><img src="${f.url}" alt="foto"></div>`).join("")}</div>
+    <div class="fotos" style="margin-bottom:12px">${fs.map(f => fotoTile(f, false)).join("")}</div>
     <button class="btn ok" id="env">Enviar coleta</button>`});
   $("#env").onclick = async () => {
     try{
@@ -616,7 +786,7 @@ tela.aprovacao = async () => {
       <div class="small">${fmt(m.altura_cm,1)} × ${fmt(m.largura_cm,1)} × ${fmt(m.comprimento_cm,1)} cm · ${fmt(m.peso_bruto_kg,3)} kg${m.irregular?" · irregular":""} · ${fs.length} foto(s)</div>
       ${m.openbox ? `<div class="small">OpenBox · ${esc(m.pn_fornecedor)}: ${oems.map(o=>esc(o.fabricante)+" "+esc(o.pn_oem)+(o.possui_cadastro?" ("+esc(o.cod_cadastro_oem)+")":" (sem cadastro)")).join("; ")}</div>` : ""}
       <div class="small">${esc(m.coletado_por)} · ${dataHora(m.coletado_em)} · ${m.origem}</div>
-      <div class="fotos">${fs.map(f=>`<div class="foto"><a href="${f.url}" target="_blank"><img src="${f.url}" alt="foto"></a></div>`).join("")}</div>
+      <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
       <div class="row" style="margin-top:10px"><button class="btn ok" data-a="APROVADO" style="margin:0">Aprovar</button><button class="btn perigo" data-a="DEVOLVIDO" style="margin:0">Devolver</button></div>
     </div>`);
   }
@@ -660,8 +830,9 @@ tela.aprovacao = async () => {
 
 /* ---------- partida ---------- */
 (async () => {
-  U = await api.sessao();
-  ir(U ? "inicio" : "entrar");
+  try{ U = await api.sessao(); }
+  catch(e){ console.error(e); U = null; toast(e.message || "Erro ao abrir a sessão.", "err"); }
+  ir(!U ? "entrar" : U.precisaTrocar ? "trocarSenha" : "inicio");
 })();
 </script>
 </body>
