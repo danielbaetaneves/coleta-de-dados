@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b5b86">
+<title>Coleta de dados</title>
+<style>
+:root{
+  --azul:#2b5b86; --azul2:#4f8cc4; --azulcl:#e3edf7; --fundo:#eef2f7; --card:#fff; --bd:#d6dee8;
+  --tx:#1d2733; --mut:#6b7785; --verde:#2e7d4f; --verdecl:#dff1e6; --verm:#b3261e; --vermcl:#fbe3e1;
+  --amar:#9a6200; --amarcl:#fff1d6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fundo);color:var(--tx);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:16px}
+#app{max-width:560px;margin:0 auto;min-height:100vh;background:var(--fundo)}
+header{background:linear-gradient(135deg,var(--azul),#5e9bd0);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+header .vol{background:none;border:0;color:#fff;font-size:28px;line-height:1;padding:0 6px;cursor:pointer}
+header .tt{flex:1;min-width:0}
+header .ap{font-size:12px;opacity:.85}
+header h1{margin:2px 0 0;font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .home{background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+main{padding:14px}
+.demo{background:var(--amarcl);color:var(--amar);font-size:12px;padding:6px 14px;text-align:center}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:15px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{
+  width:100%;padding:12px;border:1px solid #c2ccd8;border-radius:10px;font-size:17px;font-family:inherit;background:#fff;color:var(--tx)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--azul2);border-color:var(--azul2)}
+textarea{min-height:120px;resize:vertical}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:600;cursor:pointer;margin:0 0 10px;font-family:inherit}
+.btn.pri{background:var(--azul);color:#fff}
+.btn.sec{background:#fff;color:var(--azul);border:1px solid var(--azul2)}
+.btn.ok{background:var(--verde);color:#fff}
+.btn.alt{background:#fff;color:var(--amar);border:1px solid var(--amar)}
+.btn.perigo{background:#fff;color:var(--verm);border:1px solid var(--verm)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg{display:flex;border:1px solid #c2ccd8;border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;background:#fff;padding:12px;font-size:16px;font-family:inherit;cursor:pointer;color:var(--tx)}
+.seg button+button{border-left:1px solid #c2ccd8}
+.seg button.on{background:var(--azul);color:#fff}
+.msg{font-size:14px;padding:10px 12px;border-radius:10px;margin-top:10px}
+.msg.err{background:var(--vermcl);color:var(--verm)}.msg.warn{background:var(--amarcl);color:var(--amar)}
+.msg.ok{background:var(--verdecl);color:var(--verde)}.msg.info{background:var(--azulcl);color:#24425e}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eef1f5;font-size:15px}
+.kv:last-child{border:0}.kv span{color:var(--mut)}.kv b{text-align:right;font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
+.t-ok{background:var(--verdecl);color:var(--verde)}.t-err{background:var(--vermcl);color:var(--verm)}
+.t-warn{background:var(--amarcl);color:var(--amar)}.t-info{background:var(--azulcl);color:#24425e}
+.fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.foto{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#dde5ee}
+.foto img{width:100%;height:100%;object-fit:cover;display:block}
+.foto .x{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:50%;width:28px;height:28px;font-size:15px;cursor:pointer}
+.lista .it{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px}
+.lista .it.click{cursor:pointer}
+.lista .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lista .top b{font-size:16px}
+.small{font-size:13px;color:var(--mut)}
+.oem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eef1f5;font-size:14px}
+.oem:last-child{border:0}
+.oem button{border:0;background:var(--vermcl);color:var(--verm);border-radius:8px;padding:6px 10px;cursor:pointer}
+.ok-grande{font-size:56px;text-align:center;color:var(--verde);margin:10px 0}
+.centro{text-align:center}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92%;padding:12px 16px;border-radius:10px;font-size:15px;z-index:50;display:none;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#carregando{position:fixed;inset:0;background:rgba(238,242,247,.7);display:none;align-items:center;justify-content:center;z-index:40;font-size:16px;color:var(--azul)}
+.hint{font-size:12px;color:var(--mut);margin-top:6px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="carregando">Salvando…</div>
+<input type="file" id="inCamera" accept="image/*" capture="environment">
+<input type="file" id="inGaleria" accept="image/*" multiple>
+
+<script>
+"use strict";
+/* =====================================================================
+   Coleta de dados — AT-2889 / AT-2907
+   Tela: um arquivo só. Gravação: camada "api" trocável.
+   Hoje: modo DEMONSTRAÇÃO (dados só neste aparelho, mesmas regras do banco).
+   Depois da resposta da TI: trocar a camada por Supabase ou SharePoint (Graph).
+   ===================================================================== */
+
+const APROVADORES = ["daniel.neves@oceanpact.com"];
+const LIM = {cmMin:0.1, cmMax:600, kgMin:0.001, kgMax:2000, densMin:5, densMax:8000, fotosMin:2};
+const FOTO_LADO_MAX = 1600, FOTO_QUALIDADE = 0.72;   // redução antes de gravar
+
+/* ---------- utilidades ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const normCod = s => String(s ?? "").replace(/\s+/g, "").toUpperCase();
+const normTxt = s => String(s ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+function num(s){                       // aceita "2,4", "2.4" e "1.234,5"
+  let t = String(s ?? "").trim();
+  if(!t) return null;
+  if(t.includes(",") && t.includes(".")) t = t.replace(/\./g, "");
+  t = t.replace(",", ".");
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+const fmt = (n, d) => n == null ? "—" : Number(n).toLocaleString("pt-BR", {minimumFractionDigits:d, maximumFractionDigits:d});
+const dataHora = iso => iso ? new Date(iso).toLocaleString("pt-BR", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
+function toast(t, tipo="ok"){
+  const e = $("#toast"); e.textContent = t;
+  e.style.background = tipo=="err" ? "#b3261e" : tipo=="warn" ? "#9a6200" : "#2e7d4f"; e.style.color = "#fff";
+  e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(()=> e.style.display="none", tipo=="err"?5000:2800);
+}
+async function ocupado(fn){ $("#carregando").style.display="flex"; try{ return await fn(); } finally { $("#carregando").style.display="none"; } }
+class ErroRegra extends Error {}
+
+/* Reduz a foto no próprio aparelho: lado maior 1600 px, JPEG */
+function reduzirFoto(arquivo){
+  return new Promise((ok, falha) => {
+    const img = new Image(), url = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      const k = Math.min(1, FOTO_LADO_MAX / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : falha(new Error("Não foi possível processar a foto.")), "image/jpeg", FOTO_QUALIDADE);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); falha(new Error("Arquivo de imagem inválido.")); };
+    img.src = url;
+  });
+}
+const blobParaDataUrl = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+
+/* =====================================================================
+   CAMADA DE DADOS — modo demonstração (localStorage)
+   Reproduz as regras do script do banco (supabase-schema.sql):
+   1 linha por SKU, reserva, envio só com medidas e >= 2 fotos gravadas,
+   OEM sem repetir, conferente só altera o que é dele.
+   ===================================================================== */
+const DEMO_KEY = "coleta-dados-demo-v1";
+const apiDemo = (() => {
+  const vazio = () => ({material:{}, foto:{}, oem:[], div:[], seq:1});
+  let db;
+  const ler = () => { try{ db = JSON.parse(localStorage.getItem(DEMO_KEY)) || vazio(); }catch{ db = vazio(); } };
+  const gravar = () => {
+    try{ localStorage.setItem(DEMO_KEY, JSON.stringify(db)); }
+    catch{ throw new ErroRegra("Memória do navegador cheia no modo demonstração. Apague dados de teste em Início > Zerar demonstração."); }
+  };
+  ler();
+  let usuario = JSON.parse(localStorage.getItem(DEMO_KEY + "-user") || "null");
+  const agora = () => new Date().toISOString();
+  const eu = () => usuario?.email;
+  const souAprov = () => APROVADORES.includes(eu());
+  const fotosDe = cod => Object.values(db.foto).filter(f => f.cod_produto == cod);
+  const copia = o => o ? JSON.parse(JSON.stringify(o)) : null;
+  const exigeMeu = m => {
+    if(!m) throw new ErroRegra("SKU não encontrado.");
+    if(!(souAprov() || (m.coletado_por == eu() && ["EM_COLETA","DEVOLVIDO"].includes(m.status))))
+      throw new ErroRegra("Esta coleta não está aberta para você.");
+  };
+  return {
+    modo: "demo",
+    async sessao(){ return usuario; },
+    async entrar(email){
+      email = String(email||"").trim().toLowerCase();
+      if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ErroRegra("Informe um e-mail válido.");
+      usuario = {email, aprovador: APROVADORES.includes(email)};
+      localStorage.setItem(DEMO_KEY + "-user", JSON.stringify(usuario)); return usuario;
+    },
+    async sair(){ usuario = null; localStorage.removeItem(DEMO_KEY + "-user"); },
+    async material(cod){ ler(); const m = db.material[cod]; return m ? {...copia(m), qtd_fotos: fotosDe(cod).length} : null; },
+    async reservar(cod, origem){
+      ler();
+      if(db.material[cod]) throw new ErroRegra("Este SKU acabou de ser reservado por " + db.material[cod].coletado_por + ".");
+      db.material[cod] = {cod_produto:cod, origem, status:"EM_COLETA", coletado_por:eu(), reservado_em:agora(),
+        altura_cm:null, largura_cm:null, comprimento_cm:null, peso_bruto_kg:null, irregular:false,
+        openbox:false, pn_fornecedor:null, coletado_em:null, motivo_devolucao:null, atualizado_em:agora()};
+      gravar(); return this.material(cod);
+    },
+    async salvarMedidas(cod, v){
+      ler(); const m = db.material[cod]; exigeMeu(m);
+      for(const k of ["altura_cm","largura_cm","comprimento_cm"])
+        if(v[k] == null || v[k] < LIM.cmMin || v[k] > LIM.cmMax) throw new ErroRegra("Medida fora da faixa (0,1 a 600 cm).");
+      if(v.peso_bruto_kg == null || v.peso_bruto_kg < LIM.kgMin || v.peso_bruto_kg > LIM.kgMax) throw new ErroRegra("Peso fora da faixa (0,001 a 2.000 kg).");
+      Object.assign(m, {altura_cm:+v.altura_cm.toFixed(1), largura_cm:+v.largura_cm.toFixed(1), comprimento_cm:+v.comprimento_cm.toFixed(1),
+        peso_bruto_kg:+v.peso_bruto_kg.toFixed(3), irregular:!!v.irregular, atualizado_em:agora()});
+      gravar();
+    },
+    async fotos(cod){ ler(); return fotosDe(cod).sort((a,b)=>a.criado_em<b.criado_em?-1:1).map(f => ({id:f.id, url:f.dataUrl, criado_por:f.criado_por})); },
+    async enviarFoto(cod, blob){
+      ler(); exigeMeu(db.material[cod]);
+      const id = "f" + (db.seq++); const dataUrl = await blobParaDataUrl(blob);
+      db.foto[id] = {id, cod_produto:cod, dataUrl, criado_por:eu(), criado_em:agora()}; gravar(); return id;
+    },
+    async apagarFoto(cod, id){ ler(); exigeMeu(db.material[cod]); delete db.foto[id]; gravar(); },
+    async oems(cod){ ler(); return copia(db.oem.filter(o => o.cod_produto == cod)); },
+    async addOem(cod, o){
+      ler();
+      if(!db.material[cod]) throw new ErroRegra("SKU não encontrado.");
+      if(db.oem.some(x => x.cod_produto==cod && x.fabricante==o.fabricante && x.pn_oem==o.pn_oem))
+        throw new ErroRegra(o.fabricante + " · " + o.pn_oem + " já está registrado para este SKU.");
+      if(o.possui_cadastro && !o.cod_cadastro_oem) throw new ErroRegra("Informe o código do cadastro do item do fabricante.");
+      if(o.cod_cadastro_oem && o.cod_cadastro_oem == cod) throw new ErroRegra("O código do fabricante não pode ser o próprio SKU.");
+      db.oem.push({id:db.seq++, cod_produto:cod, ...o, registrado_por:eu(), registrado_em:agora()});
+      db.material[cod].openbox = true;           // mesmo efeito do gatilho do banco
+      gravar();
+    },
+    async removerOem(cod, id){
+      ler(); const o = db.oem.find(x => x.id == id); const m = db.material[cod];
+      if(!o) return;
+      if(!(souAprov() || (o.registrado_por == eu() && ["EM_COLETA","DEVOLVIDO"].includes(m.status)))) throw new ErroRegra("Você não pode remover este fabricante.");
+      db.oem = db.oem.filter(x => x.id != id); gravar();
+    },
+    async definirPnFornecedor(cod, pn){
+      ler(); const m = db.material[cod]; if(!m) throw new ErroRegra("SKU não encontrado.");
+      if(!pn) throw new ErroRegra("Informe o PN do fornecedor.");
+      if(!m.pn_fornecedor) { m.pn_fornecedor = pn; gravar(); }
+    },
+    async enviar(cod, {openbox, pn_fornecedor}){
+      ler(); const m = db.material[cod]; exigeMeu(m);
+      if([m.altura_cm, m.largura_cm, m.comprimento_cm, m.peso_bruto_kg].some(x => x == null)) throw new ErroRegra("Preencha as 3 medidas e o peso antes de enviar.");
+      const n = fotosDe(cod).length;
+      if(n < LIM.fotosMin) throw new ErroRegra("Só " + n + " foto(s) gravada(s). Inclua pelo menos 2 antes de enviar.");
+      const temOem = db.oem.some(o => o.cod_produto == cod);
+      if(openbox && !pn_fornecedor) throw new ErroRegra("OpenBox exige o PN do fornecedor.");
+      if(openbox && !temOem) throw new ErroRegra("OpenBox exige pelo menos um fabricante registrado.");
+      if(!openbox && temOem) throw new ErroRegra("Há fabricantes registrados, mas a coleta está marcada como não OpenBox.");
+      Object.assign(m, {status:"ENVIADO", openbox:!!openbox, pn_fornecedor: openbox ? pn_fornecedor : null,
+        coletado_em:agora(), motivo_devolucao:null, atualizado_em:agora()});
+      gravar(); return n;
+    },
+    async apontarDivergencia(cod, texto){
+      ler(); if(!texto) throw new ErroRegra("Descreva o que está diferente.");
+      db.div.push({id:db.seq++, cod_produto:cod, descricao:texto, status:"ABERTA", apontado_por:eu(), apontado_em:agora(), decisao:null}); gravar();
+    },
+    async minhas(){ ler(); return Object.values(db.material).filter(m => m.coletado_por == eu())
+      .map(m => ({...copia(m), qtd_fotos:fotosDe(m.cod_produto).length})).sort((a,b)=> (b.atualizado_em||"").localeCompare(a.atualizado_em||"")); },
+    async contarHoje(){ ler(); const d = new Date().toDateString();
+      return Object.values(db.material).filter(m => m.coletado_por == eu() && m.coletado_em && new Date(m.coletado_em).toDateString() == d).length; },
+    async fila(status){ ler(); return Object.values(db.material).filter(m => m.status == status)
+      .map(m => ({...copia(m), qtd_fotos:fotosDe(m.cod_produto).length})).sort((a,b)=> (a.coletado_em||"").localeCompare(b.coletado_em||"")); },
+    async decidir(cod, status, motivo){
+      ler(); if(!souAprov()) throw new ErroRegra("Só o aprovador pode fazer isso.");
+      const m = db.material[cod]; if(!m) throw new ErroRegra("SKU não encontrado.");
+      if(status == "DEVOLVIDO" && !motivo) throw new ErroRegra("Informe o motivo da devolução.");
+      Object.assign(m, {status, motivo_devolucao: status=="DEVOLVIDO" ? motivo : m.motivo_devolucao, atualizado_em:agora()}); gravar();
+    },
+    async divergencias(){ ler(); return copia(db.div.filter(d => d.status == "ABERTA")); },
+    async resolverDivergencia(id, decisao){
+      ler(); if(!souAprov()) throw new ErroRegra("Só o aprovador pode fazer isso.");
+      const d = db.div.find(x => x.id == id); if(d){ d.status = "RESOLVIDA"; d.decisao = decisao || null; gravar(); }
+    },
+    async zerar(){ db = vazio(); gravar(); },
+    async exemplos(){
+      ler();
+      const c = document.createElement("canvas"); c.width = 400; c.height = 300; const g = c.getContext("2d");
+      const foto = async (cor, txt) => { g.fillStyle = cor; g.fillRect(0,0,400,300); g.fillStyle="#fff"; g.font="bold 34px sans-serif"; g.fillText(txt, 30, 160);
+        return await new Promise(ok => c.toBlob(b => blobParaDataUrl(b).then(ok), "image/jpeg", .7)); };
+      const t = agora();
+      db.material["DEMO0001"] = {cod_produto:"DEMO0001", origem:"IR", status:"EM_COLETA", coletado_por:"conferente.b@oceanpact.com", reservado_em:t,
+        altura_cm:null, largura_cm:null, comprimento_cm:null, peso_bruto_kg:null, irregular:false, openbox:false, pn_fornecedor:null, coletado_em:null, motivo_devolucao:null, atualizado_em:t};
+      db.material["DEMO0002"] = {cod_produto:"DEMO0002", origem:"IR", status:"ENVIADO", coletado_por:"conferente.a@oceanpact.com", reservado_em:t,
+        altura_cm:22, largura_cm:22, comprimento_cm:6.5, peso_bruto_kg:4.12, irregular:false, openbox:true, pn_fornecedor:"KONGSBERG 7654321", coletado_em:t, motivo_devolucao:null, atualizado_em:t};
+      for(const [i,cor] of [[1,"#4f8cc4"],[2,"#2e7d4f"]]){ const id="f"+(db.seq++); db.foto[id]={id, cod_produto:"DEMO0002", dataUrl:await foto(cor,"DEMO0002 · foto "+i), criado_por:"conferente.a@oceanpact.com", criado_em:t}; }
+      db.oem.push({id:db.seq++, cod_produto:"DEMO0002", fabricante:"SKF", pn_oem:"NU 2210 ECP", possui_cadastro:true, cod_cadastro_oem:"DEMO0099", registrado_por:"conferente.a@oceanpact.com", registrado_em:t});
+      gravar();
+    }
+  };
+})();
+
+/* Camada ativa. Depois da TI: const api = apiSupabase ou apiGraph (mesmas funções). */
+const api = apiDemo;
+
+/* =====================================================================
+   TELAS
+   ===================================================================== */
+let U = null;                       // usuário logado
+let S = {};                         // estado da coleta em andamento
+const tela = {};                    // telas registradas
+
+function quadro({titulo, voltar, html, inicio=true}){
+  $("#app").innerHTML = `
+    <header>
+      ${voltar ? `<button class="vol" data-ir="${voltar}" aria-label="Voltar">‹</button>` : ""}
+      <div class="tt"><div class="ap">Coleta de dados</div><h1>${titulo}</h1></div>
+      ${inicio && U ? `<button class="home" data-ir="inicio">Início</button>` : ""}
+    </header>
+    ${api.modo=="demo" ? `<div class="demo">Modo demonstração: os dados ficam só neste aparelho</div>` : ""}
+    <main>${html}</main>`;
+  window.scrollTo(0,0);
+}
+async function ir(nome, ...args){
+  try{ await tela[nome](...args); }
+  catch(e){ console.error(e); toast(e.message || "Erro inesperado.", "err"); }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ir]"); if(b){ e.preventDefault(); ir(b.dataset.ir); }
+});
+
+/* ---------- Entrar ---------- */
+tela.entrar = async () => {
+  quadro({titulo:"Entrar", inicio:false, html:`
+    <div class="card">
+      <div class="small">${api.modo=="demo" ? "Modo demonstração: informe um e-mail para identificar quem coleta. Sem senha." : "Acesso restrito à equipe."}</div>
+      <label>E-mail</label><input type="email" id="email" autocomplete="username" placeholder="nome@oceanpact.com">
+      <div id="msg"></div>
+    </div>
+    <button class="btn pri" id="go">Entrar</button>`});
+  const go = async () => {
+    try{ U = await api.entrar($("#email").value); ir("inicio"); }
+    catch(e){ $("#msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  };
+  $("#go").onclick = go; $("#email").onkeydown = e => { if(e.key=="Enter") go(); };
+  $("#email").focus();
+};
+
+/* ---------- Início ---------- */
+tela.inicio = async () => {
+  const hoje = await api.contarHoje();
+  const nEnv = U.aprovador ? (await api.fila("ENVIADO")).length : 0;
+  const nDiv = U.aprovador ? (await api.divergencias()).length : 0;
+  quadro({titulo:"Olá, " + esc(U.email.split("@")[0].split(".")[0].replace(/^./, c=>c.toUpperCase())), inicio:false, html:`
+    <div class="card"><div class="kv"><span>Suas coletas enviadas hoje</span><b>${hoje}</b></div>
+      ${U.aprovador ? `<div class="kv"><span>Aguardando aprovação</span><b>${nEnv}</b></div><div class="kv"><span>Divergências abertas</span><b>${nDiv}</b></div>` : ""}</div>
+    <button class="btn pri" data-ir="bipar">Nova coleta</button>
+    <button class="btn sec" data-ir="minhas">Minhas coletas</button>
+    ${U.aprovador ? `<button class="btn sec" data-ir="aprovacao">Aprovação</button>` : ""}
+    <p class="small">Use depois de fechar a contagem no coletor do WMS. Um registro por SKU: se o produto já foi coletado, o app mostra os dados e não deixa coletar de novo.</p>
+    <div class="card"><div class="small">Logado como <b>${esc(U.email)}</b>${U.aprovador ? " · aprovador" : " · conferente"}</div>
+      <button class="btn sec" id="sair" style="margin:10px 0 0">Sair</button>
+      ${api.modo=="demo" ? `<div class="row" style="margin-top:10px"><button class="btn sec" id="ex" style="margin:0">Criar exemplos</button><button class="btn perigo" id="zera" style="margin:0">Zerar demonstração</button></div>` : ""}
+    </div>`});
+  $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
+  if(api.modo=="demo"){
+    $("#ex").onclick = async () => { await api.exemplos(); toast("Exemplos criados: DEMO0001 (em coleta por outro) e DEMO0002 (enviado, com OEM)."); ir("inicio"); };
+    $("#zera").onclick = async () => { if(confirm("Apagar todos os dados da demonstração neste aparelho?")){ await api.zerar(); toast("Demonstração zerada."); ir("inicio"); } };
+  }
+};
+
+/* ---------- Bipar ---------- */
+tela.bipar = async () => {
+  quadro({titulo:"Nova coleta", voltar:"inicio", html:`
+    <div class="card">
+      <label>Produto (bipe ou digite)</label>
+      <input type="text" id="cod" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Código do produto">
+      <label>Origem</label>
+      <div class="seg" id="origem"><button data-v="IR" class="${(S.origem||"IR")=="IR"?"on":""}">Inventário rotativo</button><button data-v="RECEBIMENTO" class="${S.origem=="RECEBIMENTO"?"on":""}">Recebimento</button></div>
+    </div>
+    <button class="btn pri" id="go">Consultar</button>`});
+  S.origem = S.origem || "IR";
+  $("#origem").onclick = e => { const b = e.target.closest("button"); if(!b) return; S.origem = b.dataset.v; [...$("#origem").children].forEach(x => x.classList.toggle("on", x==b)); };
+  const go = () => { const cod = normCod($("#cod").value); if(cod) ir("situacao", cod); else $("#cod").focus(); };
+  $("#go").onclick = go;
+  $("#cod").onkeydown = e => { if(e.key=="Enter"){ e.preventDefault(); go(); } };   // leitor do Zebra manda Enter
+  $("#cod").focus();
+};
+
+/* ---------- Situação do SKU ---------- */
+tela.situacao = async (cod) => {
+  cod = cod || S.cod;
+  const m = await api.material(cod);
+  S = {cod, origem:S.origem};
+  let html;
+  if(!m){
+    html = `<div class="card"><div class="msg info" style="margin:0">SKU sem registro na base. Ao iniciar, ele fica reservado para você até enviar.</div></div>
+      <button class="btn pri" id="iniciar">Iniciar coleta</button>`;
+  } else if(["EM_COLETA","DEVOLVIDO"].includes(m.status) && m.coletado_por != U.email){
+    html = `<div class="card"><div class="msg err" style="margin:0">${m.status=="DEVOLVIDO"?"Em correção":"Em coleta"} por <b>${esc(m.coletado_por)}</b> desde ${dataHora(m.reservado_em)}. Não é possível coletar ao mesmo tempo.</div></div>
+      <button class="btn sec" data-ir="bipar">Bipar outro</button>`;
+  } else if(["EM_COLETA","DEVOLVIDO"].includes(m.status)){
+    html = `<div class="card"><div class="msg ${m.status=="DEVOLVIDO"?"warn":"info"}" style="margin:0">${m.status=="DEVOLVIDO" ? "Coleta devolvida pelo aprovador. Motivo: <b>" + esc(m.motivo_devolucao) + "</b>" : "Você tem esta coleta em aberto."}</div></div>
+      <button class="btn pri" data-ir="coleta">${m.status=="DEVOLVIDO" ? "Corrigir coleta" : "Retomar coleta"}</button>`;
+  } else {
+    const oems = await api.oems(cod);
+    html = `<div class="card">
+        <div class="kv"><span>Medidas</span><b>${fmt(m.altura_cm,1)} × ${fmt(m.largura_cm,1)} × ${fmt(m.comprimento_cm,1)} cm</b></div>
+        <div class="kv"><span>Peso bruto</span><b>${fmt(m.peso_bruto_kg,3)} kg</b></div>
+        <div class="kv"><span>Fotos</span><b>${m.qtd_fotos}</b></div>
+        <div class="kv"><span>OpenBox</span><b>${m.openbox ? "sim · " + esc(m.pn_fornecedor||"") : "não"}</b></div>
+        <div class="kv"><span>Coletado por</span><b>${esc(m.coletado_por)}<br><span class="small">${dataHora(m.coletado_em)}</span></b></div>
+        <div class="kv"><span>Status</span><b><span class="tag ${m.status=="APROVADO"||m.status=="LANCADO_WMS"?"t-ok":"t-info"}">${m.status}</span></b></div>
+      </div>
+      ${oems.length ? `<div class="card"><h3>Fabricantes (OEM)</h3>${oems.map(o=>`<div class="oem"><span>${esc(o.fabricante)} · ${esc(o.pn_oem)} · ${o.possui_cadastro ? "cadastro " + esc(o.cod_cadastro_oem) : '<span class="tag t-warn">sem cadastro</span>'}</span></div>`).join("")}</div>` : ""}
+      <button class="btn ok" data-ir="bipar">Confere, bipar outro</button>
+      <button class="btn sec" id="addoem">Adicionar fabricante (OEM)</button>
+      <button class="btn alt" data-ir="divergencia">Apontar divergência</button>`;
+  }
+  quadro({titulo:"SKU " + esc(cod), voltar:"bipar", html});
+  if($("#iniciar")) $("#iniciar").onclick = async () => {
+    try{ await ocupado(() => api.reservar(cod, S.origem)); ir("coleta"); }
+    catch(e){ toast(e.message, "err"); ir("situacao", cod); }
+  };
+  if($("#addoem")) $("#addoem").onclick = () => { S.modoAddOem = true; ir("openbox"); };
+};
+
+/* ---------- Coleta: medidas e fotos ---------- */
+tela.coleta = async () => {
+  const m = await api.material(S.cod);
+  if(!m) return ir("situacao");
+  const v = k => m[k] == null ? "" : String(m[k]).replace(".", ",");
+  quadro({titulo:"Medidas e fotos · " + esc(S.cod), voltar:"situacao", html:`
+    ${m.status=="DEVOLVIDO" ? `<div class="msg warn" style="margin:0 0 12px">Devolvida: ${esc(m.motivo_devolucao)}</div>` : ""}
+    <div class="card">
+      <h3>Medidas da embalagem</h3>
+      <div class="g3">
+        <div><label>Altura (cm)</label><input type="text" inputmode="decimal" id="a" value="${v("altura_cm")}"></div>
+        <div><label>Largura (cm)</label><input type="text" inputmode="decimal" id="l" value="${v("largura_cm")}"></div>
+        <div><label>Compr. (cm)</label><input type="text" inputmode="decimal" id="c" value="${v("comprimento_cm")}"></div>
+      </div>
+      <label>Peso bruto (kg)</label><input type="text" inputmode="decimal" id="p" value="${v("peso_bruto_kg")}">
+      <label>Forma irregular</label>
+      <div class="seg" id="irr"><button data-v="1" class="${m.irregular?"on":""}">Sim</button><button data-v="0" class="${m.irregular?"":"on"}">Não</button></div>
+      <div id="val"></div>
+    </div>
+    <div class="card">
+      <h3>Fotos do material <span class="small" id="nf"></span></h3>
+      <div class="row"><button class="btn pri" id="cam" style="margin:0">Tirar foto</button><button class="btn sec" id="gal" style="margin:0">Da galeria</button></div>
+      <div class="fotos" id="grade"></div>
+      <div class="hint">Mínimo de 2 fotos. Pode incluir mais. Cada foto é reduzida antes de gravar.</div>
+    </div>
+    <button class="btn pri" id="prox" disabled>Próximo: OpenBox</button>`});
+  S.irregular = !!m.irregular;
+  $("#irr").onclick = e => { const b = e.target.closest("button"); if(!b) return; S.irregular = b.dataset.v=="1"; [...$("#irr").children].forEach(x => x.classList.toggle("on", x==b)); };
+
+  let nFotos = 0;
+  const validar = () => {
+    const a = num($("#a").value), l = num($("#l").value), c = num($("#c").value), p = num($("#p").value);
+    let msg = "", ok = false;
+    if([a,l,c,p].some(x => x == null)) msg = `<div class="msg info">Preencha as 3 medidas e o peso.</div>`;
+    else if([a,l,c,p].some(x => Number.isNaN(x))) msg = `<div class="msg err">Use só números (vírgula para decimal).</div>`;
+    else if([a,l,c].some(x => x < LIM.cmMin || x > LIM.cmMax) || p < LIM.kgMin || p > LIM.kgMax)
+      msg = `<div class="msg err">Fora da faixa: 0,1 a 600 cm e 0,001 a 2.000 kg. Confira a unidade.</div>`;
+    else {
+      const d = p / (a*l*c/1e6); ok = true;
+      msg = (d < LIM.densMin || d > LIM.densMax)
+        ? `<div class="msg warn">Densidade de ${fmt(d,0)} kg/m³ é improvável. Digitou mm no campo de cm, ou g no de kg? Confira antes de seguir.</div>`
+        : `<div class="msg ok">Medidas consistentes · volume ${fmt(a*l*c/1e6,4)} m³</div>`;
+    }
+    $("#val").innerHTML = msg;
+    $("#prox").disabled = !(ok && nFotos >= LIM.fotosMin);
+    return ok ? {altura_cm:a, largura_cm:l, comprimento_cm:c, peso_bruto_kg:p, irregular:S.irregular} : null;
+  };
+  ["a","l","c","p"].forEach(id => $("#"+id).oninput = validar);
+
+  const desenhar = async () => {
+    const fs = await api.fotos(S.cod); nFotos = fs.length;
+    $("#nf").innerHTML = nFotos >= LIM.fotosMin ? `<span class="tag t-ok">${nFotos} gravada(s)</span>` : `<span class="tag t-err">${nFotos} de ${LIM.fotosMin}</span>`;
+    $("#grade").innerHTML = fs.map(f => `<div class="foto"><img src="${f.url}" alt="foto"><button class="x" data-id="${f.id}" aria-label="Remover">✕</button></div>`).join("");
+    validar();
+  };
+  $("#grade").onclick = async e => {
+    const b = e.target.closest(".x"); if(!b) return;
+    if(!confirm("Remover esta foto?")) return;
+    try{ await ocupado(() => api.apagarFoto(S.cod, b.dataset.id)); await desenhar(); } catch(er){ toast(er.message, "err"); }
+  };
+  const receber = async (lista) => {
+    for(const arq of lista){
+      try{ const blob = await reduzirFoto(arq); await ocupado(() => api.enviarFoto(S.cod, blob)); }
+      catch(er){ toast(er.message, "err"); }
+    }
+    await desenhar();
+  };
+  $("#cam").onclick = () => { const i = $("#inCamera"); i.value = ""; i.onchange = () => receber([...i.files]); i.click(); };
+  $("#gal").onclick = () => { const i = $("#inGaleria"); i.value = ""; i.onchange = () => receber([...i.files]); i.click(); };
+
+  $("#prox").onclick = async () => {
+    const med = validar(); if(!med) return;
+    try{ await ocupado(() => api.salvarMedidas(S.cod, med)); S.modoAddOem = false; ir("openbox"); }
+    catch(er){ toast(er.message, "err"); }
+  };
+  await desenhar();
+};
+
+/* ---------- OpenBox ---------- */
+tela.openbox = async () => {
+  const m = await api.material(S.cod);
+  const add = !!S.modoAddOem;
+  if(S.ob == null) S.ob = m.openbox ? true : (add ? true : null);
+  const pnVisivel = add ? !m.pn_fornecedor : true;
+  quadro({titulo:(add ? "Adicionar fabricante" : "OpenBox") + " · " + esc(S.cod), voltar: add ? "situacao" : "coleta", html:`
+    ${add ? "" : `<div class="card"><h3>É OpenBox?</h3>
+      <div class="small">Vendido com PN de um fornecedor e fabricado por outro (ex.: PN Kongsberg, peça SKF).</div>
+      <div class="seg" id="ob" style="margin-top:10px"><button data-v="1" class="${S.ob===true?"on":""}">Sim</button><button data-v="0" class="${S.ob===false?"on":""}">Não</button></div></div>`}
+    <div id="campos" style="display:${S.ob ? "block" : "none"}">
+      ${pnVisivel ? `<div class="card"><label style="margin-top:0">PN do fornecedor (como foi vendido)</label>
+        <input type="text" id="pnf" autocomplete="off" value="${esc(S.pnf ?? m.pn_fornecedor ?? "")}"></div>` : `<div class="card small">PN do fornecedor: <b>${esc(m.pn_fornecedor)}</b></div>`}
+      <div class="card"><h3>Fabricantes registrados (<span id="qo">0</span>)</h3><div id="lo" class="small">Nenhum ainda.</div></div>
+      <div class="card"><h3>Adicionar fabricante (OEM)</h3>
+        <label style="margin-top:0">Fabricante</label><input type="text" id="fab" autocomplete="off" placeholder="Como está na peça">
+        <label>PN do fabricante</label><input type="text" id="pno" autocomplete="off" placeholder="Bipe ou digite">
+        <label>O item do fabricante possui cadastro?</label>
+        <div class="seg" id="cad"><button data-v="1">Sim</button><button data-v="0">Não</button></div>
+        <div id="codbox" style="display:none"><label>Código do cadastro do item do fabricante</label><input type="text" id="codo" autocomplete="off" placeholder="Bipe ou digite"></div>
+        <div id="mo"></div>
+        <button class="btn sec" id="addf" style="margin:12px 0 0">+ Adicionar fabricante</button>
+      </div>
+    </div>
+    <button class="btn pri" id="seguir" disabled>${add ? "Concluir" : "Revisar e enviar"}</button>`});
+  let temCad = null, oems = [];
+  const atualizar = () => {
+    const pn = $("#pnf") ? normTxt($("#pnf").value) : m.pn_fornecedor;
+    if(add) $("#seguir").disabled = !(oems.length > 0 && pn);
+    else $("#seguir").disabled = !(S.ob === false || (S.ob === true && pn && oems.length > 0));
+  };
+  const listar = async () => {
+    oems = await api.oems(S.cod);
+    $("#qo").textContent = oems.length;
+    $("#lo").innerHTML = oems.length ? oems.map(o => `<div class="oem"><span>${esc(o.fabricante)} · ${esc(o.pn_oem)} · ${o.possui_cadastro ? "cadastro " + esc(o.cod_cadastro_oem) : '<span class="tag t-warn">sem cadastro</span>'}</span>
+      ${!add && o.registrado_por == U.email && ["EM_COLETA","DEVOLVIDO"].includes(m.status) ? `<button data-id="${o.id}">✕</button>` : ""}</div>`).join("") : "Nenhum ainda.";
+    atualizar();
+  };
+  if($("#ob")) $("#ob").onclick = e => { const b = e.target.closest("button"); if(!b) return; S.ob = b.dataset.v=="1";
+    [...$("#ob").children].forEach(x => x.classList.toggle("on", x==b)); $("#campos").style.display = S.ob ? "block" : "none"; atualizar(); };
+  $("#cad").onclick = e => { const b = e.target.closest("button"); if(!b) return; temCad = b.dataset.v=="1";
+    [...$("#cad").children].forEach(x => x.classList.toggle("on", x==b)); $("#codbox").style.display = temCad ? "block" : "none"; if(temCad) $("#codo").focus(); };
+  if($("#pnf")) $("#pnf").oninput = () => { S.pnf = $("#pnf").value; atualizar(); };
+  $("#lo").onclick = async e => { const b = e.target.closest("button[data-id]"); if(!b) return;
+    try{ await api.removerOem(S.cod, b.dataset.id); await listar(); } catch(er){ toast(er.message, "err"); } };
+  $("#addf").onclick = async () => {
+    const fab = normTxt($("#fab").value), pn = normTxt($("#pno").value), cod = normCod($("#codo").value);
+    const erro = t => $("#mo").innerHTML = `<div class="msg err">${esc(t)}</div>`;
+    if(!fab || !pn || temCad === null) return erro("Preencha fabricante, PN e se o item possui cadastro.");
+    if(temCad && !cod) return erro("Informe o código do cadastro do item do fabricante.");
+    if(temCad && cod == S.cod) return erro("O código do fabricante não pode ser o próprio SKU.");
+    try{
+      await ocupado(() => api.addOem(S.cod, {fabricante:fab, pn_oem:pn, possui_cadastro:temCad, cod_cadastro_oem: temCad ? cod : null}));
+      $("#fab").value = $("#pno").value = $("#codo").value = ""; temCad = null; $("#codbox").style.display = "none";
+      [...$("#cad").children].forEach(x => x.classList.remove("on"));
+      $("#mo").innerHTML = `<div class="msg ok">Fabricante ${esc(fab)} adicionado.</div>`;
+      await listar(); $("#fab").focus();
+    }catch(er){ erro(er.message); }
+  };
+  $("#seguir").onclick = async () => {
+    const pn = $("#pnf") ? normTxt($("#pnf").value) : m.pn_fornecedor;
+    if(add){
+      try{ if(!m.pn_fornecedor) await api.definirPnFornecedor(S.cod, pn);
+        S.msg = "Fabricantes salvos em " + S.cod + ". Medidas e fotos não foram alteradas."; S.modoAddOem = false; ir("enviado"); }
+      catch(er){ toast(er.message, "err"); }
+      return;
+    }
+    S.pnf = pn; ir("resumo");
+  };
+  await listar();
+};
+
+/* ---------- Revisão ---------- */
+tela.resumo = async () => {
+  const m = await api.material(S.cod), fs = await api.fotos(S.cod), oems = await api.oems(S.cod);
+  quadro({titulo:"Revisar · " + esc(S.cod), voltar:"openbox", html:`
+    <div class="card">
+      <div class="kv"><span>Medidas</span><b>${fmt(m.altura_cm,1)} × ${fmt(m.largura_cm,1)} × ${fmt(m.comprimento_cm,1)} cm</b></div>
+      <div class="kv"><span>Peso bruto</span><b>${fmt(m.peso_bruto_kg,3)} kg</b></div>
+      <div class="kv"><span>Forma irregular</span><b>${m.irregular ? "sim" : "não"}</b></div>
+      <div class="kv"><span>Fotos gravadas</span><b>${fs.length}</b></div>
+      <div class="kv"><span>OpenBox</span><b>${S.ob ? "sim" : "não"}</b></div>
+      ${S.ob ? `<div class="kv"><span>PN do fornecedor</span><b>${esc(S.pnf)}</b></div>` : ""}
+      <div class="kv"><span>Origem</span><b>${m.origem == "IR" ? "Inventário rotativo" : "Recebimento"}</b></div>
+    </div>
+    ${S.ob && oems.length ? `<div class="card"><h3>Fabricantes</h3>${oems.map(o=>`<div class="oem"><span>${esc(o.fabricante)} · ${esc(o.pn_oem)} · ${o.possui_cadastro ? "cadastro " + esc(o.cod_cadastro_oem) : "sem cadastro"}</span></div>`).join("")}</div>` : ""}
+    <div class="fotos" style="margin-bottom:12px">${fs.map(f=>`<div class="foto"><img src="${f.url}" alt="foto"></div>`).join("")}</div>
+    <button class="btn ok" id="env">Enviar coleta</button>`});
+  $("#env").onclick = async () => {
+    try{
+      const n = await ocupado(() => api.enviar(S.cod, {openbox:!!S.ob, pn_fornecedor:S.ob ? S.pnf : null}));
+      S.msg = "Coleta de " + S.cod + " enviada com " + n + " foto(s)."; ir("enviado");
+    }catch(er){ toast(er.message, "err"); }
+  };
+};
+
+/* ---------- Enviado (sem voltar: não dá para cair na coleta anterior) ---------- */
+tela.enviado = async () => {
+  const msg = S.msg; S = {origem:S.origem};
+  quadro({titulo:"Pronto", html:`
+    <div class="ok-grande">✔</div>
+    <p class="centro" style="font-size:17px">${esc(msg)}</p>
+    <button class="btn pri" data-ir="bipar">Nova coleta</button>
+    <button class="btn sec" data-ir="inicio">Página inicial</button>`, inicio:false});
+};
+
+/* ---------- Divergência ---------- */
+tela.divergencia = async () => {
+  quadro({titulo:"Divergência · " + esc(S.cod), voltar:"situacao", html:`
+    <div class="card"><div class="small">O registro existente não é alterado. O aprovador recebe o apontamento e decide.</div>
+      <label>O que está diferente?</label><textarea id="tx" placeholder="ex.: peso na balança deu 3,2 kg, registro diz 4,1 kg"></textarea></div>
+    <button class="btn alt" id="env">Enviar apontamento</button>`});
+  $("#env").onclick = async () => {
+    try{ await ocupado(() => api.apontarDivergencia(S.cod, $("#tx").value.trim()));
+      S.msg = "Divergência de " + S.cod + " enviada. O registro não foi alterado."; ir("enviado"); }
+    catch(er){ toast(er.message, "err"); }
+  };
+};
+
+/* ---------- Minhas coletas ---------- */
+const corStatus = s => ({EM_COLETA:"t-warn", DEVOLVIDO:"t-err", ENVIADO:"t-info", APROVADO:"t-ok", LANCADO_WMS:"t-ok"}[s] || "t-info");
+tela.minhas = async () => {
+  const ls = await api.minhas();
+  quadro({titulo:"Minhas coletas", voltar:"inicio", html: ls.length ? `<div class="lista">${ls.map(m => `
+    <div class="it ${["EM_COLETA","DEVOLVIDO"].includes(m.status) ? "click" : ""}" data-cod="${esc(m.cod_produto)}">
+      <div class="top"><b>${esc(m.cod_produto)}</b><span class="tag ${corStatus(m.status)}">${m.status}</span></div>
+      <div class="small">${m.coletado_em ? "Enviado em " + dataHora(m.coletado_em) : "Em aberto"} · ${m.qtd_fotos} foto(s)</div>
+      ${m.status=="DEVOLVIDO" ? `<div class="msg warn">Motivo: ${esc(m.motivo_devolucao)}</div>` : ""}
+    </div>`).join("")}</div><p class="small">Toque numa coleta em aberto ou devolvida para continuar.</p>` : `<div class="card small">Você ainda não tem coletas.</div>`});
+  document.querySelectorAll(".it.click").forEach(el => el.onclick = () => { S = {cod: el.dataset.cod, origem:S.origem}; ir("coleta"); });
+};
+
+/* ---------- Aprovação (só aprovador) ---------- */
+tela.aprovacao = async () => {
+  if(!U.aprovador) return ir("inicio");
+  const fila = await api.fila("ENVIADO"), divs = await api.divergencias(), aprov = await api.fila("APROVADO");
+  const blocos = [];
+  for(const m of fila){
+    const fs = await api.fotos(m.cod_produto), oems = await api.oems(m.cod_produto);
+    const d = m.peso_bruto_kg / (m.altura_cm*m.largura_cm*m.comprimento_cm/1e6);
+    blocos.push(`<div class="it" data-cod="${esc(m.cod_produto)}">
+      <div class="top"><b>${esc(m.cod_produto)}</b>${(d<LIM.densMin||d>LIM.densMax) ? '<span class="tag t-warn">densidade improvável</span>' : ""}</div>
+      <div class="small">${fmt(m.altura_cm,1)} × ${fmt(m.largura_cm,1)} × ${fmt(m.comprimento_cm,1)} cm · ${fmt(m.peso_bruto_kg,3)} kg${m.irregular?" · irregular":""} · ${fs.length} foto(s)</div>
+      ${m.openbox ? `<div class="small">OpenBox · ${esc(m.pn_fornecedor)}: ${oems.map(o=>esc(o.fabricante)+" "+esc(o.pn_oem)+(o.possui_cadastro?" ("+esc(o.cod_cadastro_oem)+")":" (sem cadastro)")).join("; ")}</div>` : ""}
+      <div class="small">${esc(m.coletado_por)} · ${dataHora(m.coletado_em)} · ${m.origem}</div>
+      <div class="fotos">${fs.map(f=>`<div class="foto"><a href="${f.url}" target="_blank"><img src="${f.url}" alt="foto"></a></div>`).join("")}</div>
+      <div class="row" style="margin-top:10px"><button class="btn ok" data-a="APROVADO" style="margin:0">Aprovar</button><button class="btn perigo" data-a="DEVOLVIDO" style="margin:0">Devolver</button></div>
+    </div>`);
+  }
+  quadro({titulo:"Aprovação", voltar:"inicio", html:`
+    <h3>Aguardando aprovação (${fila.length})</h3>
+    <div class="lista" id="fila">${blocos.join("") || '<div class="card small">Nada aguardando.</div>'}</div>
+    <h3>Divergências abertas (${divs.length})</h3>
+    <div class="lista" id="divs">${divs.map(d=>`<div class="it" data-id="${d.id}"><div class="top"><b>${esc(d.cod_produto)}</b><span class="small">${dataHora(d.apontado_em)}</span></div>
+      <div>${esc(d.descricao)}</div><div class="small">${esc(d.apontado_por)}</div>
+      <button class="btn sec" style="margin:10px 0 0">Marcar como resolvida</button></div>`).join("") || '<div class="card small">Nenhuma.</div>'}</div>
+    <h3>Carga no WMS (${aprov.length} aprovada(s))</h3>
+    <div class="card"><div class="small">Gera um CSV com medidas em mm e peso em g (formato do cadastro de embalagem do WMS, interface I-04).</div>
+      <button class="btn pri" id="csv" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Baixar CSV das aprovadas</button>
+      <button class="btn sec" id="lanc" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Marcar aprovadas como lançadas no WMS</button></div>`});
+  $("#fila").onclick = async e => {
+    const b = e.target.closest("button[data-a]"); if(!b) return;
+    const cod = b.closest(".it").dataset.cod; let motivo = null;
+    if(b.dataset.a == "DEVOLVIDO"){ motivo = prompt("Motivo da devolução para " + cod + ":"); if(!motivo) return; }
+    try{ await api.decidir(cod, b.dataset.a, motivo); toast(cod + (b.dataset.a=="APROVADO" ? " aprovado." : " devolvido.")); ir("aprovacao"); }
+    catch(er){ toast(er.message, "err"); }
+  };
+  $("#divs").onclick = async e => {
+    const b = e.target.closest("button"); if(!b) return;
+    const id = b.closest(".it").dataset.id; const dec = prompt("Decisão tomada (opcional):") ?? "";
+    try{ await api.resolverDivergencia(id, dec); ir("aprovacao"); } catch(er){ toast(er.message, "err"); }
+  };
+  $("#csv").onclick = () => {
+    const linhas = [["COD_PRODUTO","ALTURA_MM","LARGURA_MM","COMPRIMENTO_MM","PESO_BRUTO_G","COLETADO_POR","COLETADO_EM"]]
+      .concat(aprov.map(m => [m.cod_produto, Math.round(m.altura_cm*10), Math.round(m.largura_cm*10), Math.round(m.comprimento_cm*10),
+        Math.round(m.peso_bruto_kg*1000), m.coletado_por, m.coletado_em]));
+    const csv = "﻿" + linhas.map(l => l.join(";")).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
+    a.download = "carga-wms-" + new Date().toISOString().slice(0,10) + ".csv"; a.click();
+  };
+  $("#lanc").onclick = async () => {
+    if(!confirm("Marcar " + aprov.length + " coleta(s) aprovada(s) como lançadas no WMS?")) return;
+    try{ for(const m of aprov) await api.decidir(m.cod_produto, "LANCADO_WMS"); toast("Marcadas como lançadas."); ir("aprovacao"); }
+    catch(er){ toast(er.message, "err"); }
+  };
+};
+
+/* ---------- partida ---------- */
+(async () => {
+  U = await api.sessao();
+  ir(U ? "inicio" : "entrar");
+})();
+</script>
+</body>
+</html>
