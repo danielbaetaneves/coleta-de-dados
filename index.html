@@ -438,19 +438,28 @@ const pastaDB = {
 };
 const SP_FOTOS = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos";
 
+/* Pasta fixa: atalho da pasta Fotos do SharePoint no OneDrive. O navegador exige que seja escolhida
+   uma vez (regra de segurança do Chrome); qualquer outra pasta é recusada. */
+const PASTA_FOTOS = "[OCP Teams] Tarefas - Almoxarifado - Fotos";
+
 /* Arquivar: baixa do Supabase -> grava na pasta -> confere tamanho -> marca no banco -> só então apaga do Supabase */
-async function arquivarFotos(trocarPasta, progresso){
+async function arquivarFotos(progresso){
   if(!window.showDirectoryPicker) throw new ErroRegra("Arquivamento só funciona no Chrome ou no Edge do computador.");
-  let pasta = trocarPasta ? null : await pastaDB.get();
+  let pasta = await pastaDB.get();
+  if(pasta && pasta.name != PASTA_FOTOS) pasta = null;
   if(pasta){
     let p = await pasta.queryPermission({mode:"readwrite"});
     if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
-    if(p != "granted") pasta = null;
+    if(p != "granted") return null;
   }
   if(!pasta){
-    try{ pasta = await window.showDirectoryPicker({id:"coleta-fotos", mode:"readwrite"}); }
+    progresso(`Escolha a pasta "${PASTA_FOTOS}", dentro do seu OneDrive.`);
+    let escolhida;
+    try{ escolhida = await window.showDirectoryPicker({id:"coleta-fotos", mode:"readwrite"}); }
     catch(e){ if(e.name == "AbortError") return null; throw e; }
-    if(!/fotos/i.test(pasta.name) && !confirm(`A pasta escolhida se chama "${pasta.name}". O esperado é a pasta "Fotos" do SharePoint sincronizada no OneDrive ("[OCP Teams] Tarefas - Almoxarifado - Fotos"). Usar mesmo assim?`)) return null;
+    if(escolhida.name != PASTA_FOTOS)
+      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_FOTOS}", dentro de "OneDrive - OceanPact Serviços Marítimos S.A". Nada foi alterado.`);
+    pasta = escolhida;
     await pastaDB.set(pasta);
   }
   const lista = await api.fotosParaArquivar();
@@ -886,21 +895,19 @@ tela.aprovacao = async () => {
     ${api.modo == "supabase" ? `<h3>Fotos para o SharePoint (${pendArq} pendente(s))</h3>
     <div class="card"><div class="small">Grava as fotos das coletas aprovadas na pasta "Fotos" do SharePoint sincronizada no seu OneDrive ("[OCP Teams] Tarefas - Almoxarifado - Fotos") e libera espaço no Supabase. Só funciona no Chrome ou no Edge do computador.</div>
       <div id="arqmsg"></div>
-      <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar fotos agora</button>
-      <button class="btn sec" id="arqpasta" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar escolhendo outra pasta</button></div>` : ""}`});
-  const arquivar = async (trocar) => {
-    $("#arq").disabled = $("#arqpasta").disabled = true;
+      <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar fotos agora</button></div>` : ""}`});
+  if($("#arq")) $("#arq").onclick = async () => {
+    $("#arq").disabled = true;
     try{
-      const r = await arquivarFotos(trocar, t => $("#arqmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`);
-      if(!r){ $("#arqmsg").innerHTML = `<div class="msg warn">Arquivamento cancelado. Nada foi alterado.</div>`; $("#arq").disabled = $("#arqpasta").disabled = false; return; }
-      toast(`Arquivadas: ${r.ok} de ${r.total}. Falhas: ${r.falhas}. Pasta: ${r.pasta}.`, r.falhas ? "warn" : "ok");
+      const r = await arquivarFotos(t => $("#arqmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`);
+      if(!r){ $("#arqmsg").innerHTML = `<div class="msg warn">Arquivamento cancelado. Nada foi alterado.</div>`; $("#arq").disabled = false; return; }
+      toast(`Arquivadas: ${r.ok} de ${r.total}. Falhas: ${r.falhas}.`, r.falhas ? "warn" : "ok");
       ir("aprovacao");
     }catch(er){
       $("#arqmsg").innerHTML = `<div class="msg err">${esc(er.message || er)}</div>`;
-      $("#arq").disabled = $("#arqpasta").disabled = false;
+      $("#arq").disabled = false;
     }
   };
-  if($("#arq")){ $("#arq").onclick = () => arquivar(false); $("#arqpasta").onclick = () => arquivar(true); }
   $("#fila").onclick = async e => {
     const b = e.target.closest("button[data-a]"); if(!b) return;
     const cod = b.closest(".it").dataset.cod; let motivo = null;
