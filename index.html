@@ -296,7 +296,14 @@ const apiSupabase = (() => {
     if(!e) return null;
     const m = e.message || String(e);
     if(e.code == "23505") return new ErroRegra(ctx?.dup || "Registro já existe.");
-    if(e.code == "23514") return new ErroRegra("Valor fora da faixa permitida. Confira medidas, peso e códigos.");
+    if(e.code == "23514"){
+      if(/oem_check/.test(m)) return new ErroRegra("Código do cadastro do fabricante: obrigatório quando possui cadastro e diferente do próprio SKU.");
+      if(/_cm_check/.test(m)) return new ErroRegra("Medida fora da faixa (0,1 a 600 cm).");
+      if(/peso_bruto_kg_check/.test(m)) return new ErroRegra("Peso fora da faixa (0,001 a 2.000 kg).");
+      if(/cod_produto_check/.test(m)) return new ErroRegra("Código do produto inválido: sem espaços e em maiúsculas.");
+      if(/fabricante_check|pn_oem_check/.test(m)) return new ErroRegra("Preencha fabricante e PN do fabricante.");
+      return new ErroRegra("Dado recusado pelas regras da base. Confira os campos.");
+    }
     if(e.code == "42501" || /row-level security/i.test(m)) return new ErroRegra("Sem permissão para esta operação.");
     if(e.code == "P0001") return new ErroRegra(m);
     if(/Failed to fetch|NetworkError/i.test(m)) return new ErroRegra("Sem conexão com a internet. Tente de novo.");
@@ -407,9 +414,84 @@ const apiSupabase = (() => {
     async resolverDivergencia(id, decisao){
       const d = ok(await cli().from("divergencia").update({status:"RESOLVIDA", decisao: decisao || null}).eq("id", id).select("id"));
       if(!d.length) throw new ErroRegra("Só o aprovador pode fazer isso.");
-    }
+    },
+    /* ---- Arquivamento das fotos no SharePoint (pasta sincronizada pelo OneDrive) ---- */
+    async fotosParaArquivar(){
+      return ok(await cli().from("foto").select("id,cod_produto,caminho,criado_em,material!inner(status)")
+        .is("arquivado_em", null).in("material.status", ["APROVADO","LANCADO_WMS"]).order("cod_produto").order("criado_em"));
+    },
+    async baixarFoto(caminho){ const r = await cli().storage.from(BUCKET).download(caminho); if(r.error) throw traduz(r.error); return r.data; },
+    async marcarArquivada(id, url){
+      const d = ok(await cli().from("foto").update({arquivo_sharepoint:url, arquivado_em:new Date().toISOString()}).eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Só o aprovador pode arquivar fotos.");
+    },
+    async removerDoStorage(caminho){ const r = await cli().storage.from(BUCKET).remove([caminho]); if(r.error) throw traduz(r.error); }
   };
 })();
+
+/* Pasta escolhida para o arquivamento: guardada no navegador (IndexedDB) para não pedir toda vez */
+const pastaDB = {
+  abrir(){ return new Promise((ok, falha) => { const r = indexedDB.open("coleta-dados", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error); }); },
+  async get(){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv").objectStore("kv").get("pastaFotos"); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); }); },
+  async set(h){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv","readwrite"); t.objectStore("kv").put(h, "pastaFotos"); t.oncomplete = () => ok(); }); }
+};
+const SP_FOTOS = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos";
+
+/* Pasta fixa: atalho da pasta Fotos do SharePoint no OneDrive. O navegador exige que seja escolhida
+   uma vez (regra de segurança do Chrome); qualquer outra pasta é recusada. */
+const PASTA_FOTOS = "[OCP Teams] Tarefas - Almoxarifado - Fotos";
+
+/* Arquivar: baixa do Supabase -> grava na pasta -> confere tamanho -> marca no banco -> só então apaga do Supabase */
+async function arquivarFotos(progresso){
+  if(!window.showDirectoryPicker) throw new ErroRegra("Arquivamento só funciona no Chrome ou no Edge do computador.");
+  let pasta = await pastaDB.get();
+  if(pasta && pasta.name != PASTA_FOTOS) pasta = null;
+  if(pasta){
+    let p = await pasta.queryPermission({mode:"readwrite"});
+    if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
+    if(p != "granted") return null;
+  }
+  if(!pasta){
+    progresso(`Escolha a pasta "${PASTA_FOTOS}", dentro do seu OneDrive.`);
+    let escolhida;
+    try{ escolhida = await window.showDirectoryPicker({id:"coleta-fotos", mode:"readwrite"}); }
+    catch(e){ if(e.name == "AbortError") return null; throw e; }
+    if(escolhida.name != PASTA_FOTOS)
+      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_FOTOS}", dentro de "OneDrive - OceanPact Serviços Marítimos S.A". Nada foi alterado.`);
+    pasta = escolhida;
+    await pastaDB.set(pasta);
+  }
+  const lista = await api.fotosParaArquivar();
+  const ordem = {}, linhas = [];
+  let ok = 0, falhas = 0;
+  for(const [i, f] of lista.entries()){
+    const cod = f.cod_produto; ordem[cod] = (ordem[cod] || 0) + 1;
+    const nome = `${cod}_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[cod]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
+    const agora = new Date().toLocaleString("pt-BR");
+    progresso(`Arquivando ${i+1} de ${lista.length}: ${cod}`);
+    try{
+      const blob = await api.baixarFoto(f.caminho);
+      const dir = await pasta.getDirectoryHandle(cod, {create:true});
+      const fh = await dir.getFileHandle(nome, {create:true});
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      if((await fh.getFile()).size != blob.size) throw new Error("tamanho gravado diferente do baixado");
+      await api.marcarArquivada(f.id, SP_FOTOS + "/" + encodeURIComponent(cod) + "/" + encodeURIComponent(nome));
+      await api.removerDoStorage(f.caminho);
+      linhas.push([agora, cod, f.id, nome, blob.size, "OK", ""]); ok++;
+    }catch(e){
+      linhas.push([agora, cod, f.id, nome, "", "FALHA", String(e.message || e).replace(/[;\r\n]/g, " ")]); falhas++;
+    }
+  }
+  if(linhas.length){
+    const lh = await pasta.getFileHandle("_log_arquivamento.csv", {create:true});
+    const antigo = await (await lh.getFile()).text();
+    const cab = antigo ? "" : "﻿data_hora;cod_produto;foto_id;arquivo;bytes;resultado;detalhe\r\n";
+    const w = await lh.createWritable();
+    await w.write(antigo + cab + linhas.map(l => l.join(";")).join("\r\n") + "\r\n"); await w.close();
+  }
+  return {total: lista.length, ok, falhas, pasta: pasta.name};
+}
 
 /* Camada ativa: base compartilhada. "?demo=1" no endereço força o modo demonstração. */
 const api = (/[?&]demo=1\b/.test(location.search) || !SB_URL || !SB_KEY) ? apiDemo : apiSupabase;
@@ -434,7 +516,15 @@ function quadro({titulo, voltar, html, inicio=true}){
 }
 async function ir(nome, ...args){
   try{ await tela[nome](...args); }
-  catch(e){ console.error(e); toast(e.message || "Erro inesperado.", "err"); }
+  catch(e){
+    console.error(e);
+    // Sessão expirada ou encerrada em outra aba: volta para o login em vez de mostrar "sem permissão"
+    if(api.modo == "supabase" && nome != "entrar"){
+      let s = null; try{ s = await api.sessao(); }catch{}
+      if(!s){ U = null; toast("Sua sessão terminou. Entre de novo.", "warn"); return tela.entrar(); }
+    }
+    toast(e.message || "Erro inesperado.", "err");
+  }
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-ir]"); if(b){ e.preventDefault(); ir(b.dataset.ir); }
@@ -620,7 +710,12 @@ tela.coleta = async () => {
   };
   $("#grade").onclick = async e => {
     const b = e.target.closest(".x"); if(!b) return;
-    if(!confirm("Remover esta foto?")) return;
+    if(b.dataset.arm != "1"){      // 1º toque arma, 2º toque remove (sem janela do navegador)
+      b.dataset.arm = "1"; b.textContent = "Remover?";
+      Object.assign(b.style, {width:"auto", borderRadius:"14px", padding:"0 10px", background:"#b3261e"});
+      setTimeout(() => { if(b.isConnected){ b.dataset.arm = ""; b.textContent = "✕"; b.removeAttribute("style"); } }, 4000);
+      return;
+    }
     try{ await ocupado(() => api.apagarFoto(S.cod, b.dataset.id)); await desenhar(); } catch(er){ toast(er.message, "err"); }
   };
   const receber = async (lista) => {
@@ -761,6 +856,8 @@ tela.divergencia = async () => {
 };
 
 /* ---------- Minhas coletas ---------- */
+const ACOES_FILA = `<div class="row"><button class="btn ok" data-a="pre-aprovar" style="margin:0">Aprovar</button><button class="btn perigo" data-a="pre-devolver" style="margin:0">Devolver</button></div>`;
+const ACOES_DIV = `<button class="btn sec" data-d="pre" style="margin:0">Marcar como resolvida</button>`;
 const corStatus = s => ({EM_COLETA:"t-warn", DEVOLVIDO:"t-err", ENVIADO:"t-info", APROVADO:"t-ok", LANCADO_WMS:"t-ok"}[s] || "t-info");
 tela.minhas = async () => {
   const ls = await api.minhas();
@@ -777,6 +874,7 @@ tela.minhas = async () => {
 tela.aprovacao = async () => {
   if(!U.aprovador) return ir("inicio");
   const fila = await api.fila("ENVIADO"), divs = await api.divergencias(), aprov = await api.fila("APROVADO");
+  const pendArq = api.modo == "supabase" ? (await api.fotosParaArquivar()).length : 0;
   const blocos = [];
   for(const m of fila){
     const fs = await api.fotos(m.cod_produto), oems = await api.oems(m.cod_produto);
@@ -787,7 +885,7 @@ tela.aprovacao = async () => {
       ${m.openbox ? `<div class="small">OpenBox · ${esc(m.pn_fornecedor)}: ${oems.map(o=>esc(o.fabricante)+" "+esc(o.pn_oem)+(o.possui_cadastro?" ("+esc(o.cod_cadastro_oem)+")":" (sem cadastro)")).join("; ")}</div>` : ""}
       <div class="small">${esc(m.coletado_por)} · ${dataHora(m.coletado_em)} · ${m.origem}</div>
       <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
-      <div class="row" style="margin-top:10px"><button class="btn ok" data-a="APROVADO" style="margin:0">Aprovar</button><button class="btn perigo" data-a="DEVOLVIDO" style="margin:0">Devolver</button></div>
+      <div class="acoes" style="margin-top:10px">${ACOES_FILA}</div>
     </div>`);
   }
   quadro({titulo:"Aprovação", voltar:"inicio", html:`
@@ -796,22 +894,66 @@ tela.aprovacao = async () => {
     <h3>Divergências abertas (${divs.length})</h3>
     <div class="lista" id="divs">${divs.map(d=>`<div class="it" data-id="${d.id}"><div class="top"><b>${esc(d.cod_produto)}</b><span class="small">${dataHora(d.apontado_em)}</span></div>
       <div>${esc(d.descricao)}</div><div class="small">${esc(d.apontado_por)}</div>
-      <button class="btn sec" style="margin:10px 0 0">Marcar como resolvida</button></div>`).join("") || '<div class="card small">Nenhuma.</div>'}</div>
+      <div class="acoes" style="margin-top:10px">${ACOES_DIV}</div></div>`).join("") || '<div class="card small">Nenhuma.</div>'}</div>
     <h3>Carga no WMS (${aprov.length} aprovada(s))</h3>
     <div class="card"><div class="small">Gera um CSV com medidas em mm e peso em g (formato do cadastro de embalagem do WMS, interface I-04).</div>
       <button class="btn pri" id="csv" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Baixar CSV das aprovadas</button>
-      <button class="btn sec" id="lanc" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Marcar aprovadas como lançadas no WMS</button></div>`});
+      <div id="lancbox">${aprov.length ? `<button class="btn sec" data-l="pre" style="margin:10px 0 0">Marcar aprovadas como lançadas no WMS</button>` : ""}</div></div>
+    ${api.modo == "supabase" ? `<h3>Fotos para o SharePoint (${pendArq} pendente(s))</h3>
+    <div class="card"><div class="small">Grava as fotos das coletas aprovadas na pasta "Fotos" do SharePoint sincronizada no seu OneDrive ("[OCP Teams] Tarefas - Almoxarifado - Fotos") e libera espaço no Supabase. Só funciona no Chrome ou no Edge do computador.</div>
+      <div id="arqmsg"></div>
+      <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar fotos agora</button></div>` : ""}`});
+  if($("#arq")) $("#arq").onclick = async () => {
+    $("#arq").disabled = true;
+    try{
+      const r = await arquivarFotos(t => $("#arqmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`);
+      if(!r){ $("#arqmsg").innerHTML = `<div class="msg warn">Arquivamento cancelado. Nada foi alterado.</div>`; $("#arq").disabled = false; return; }
+      toast(`Arquivadas: ${r.ok} de ${r.total}. Falhas: ${r.falhas}.`, r.falhas ? "warn" : "ok");
+      ir("aprovacao");
+    }catch(er){
+      $("#arqmsg").innerHTML = `<div class="msg err">${esc(er.message || er)}</div>`;
+      $("#arq").disabled = false;
+    }
+  };
+  /* Aprovar e devolver: confirmação na própria tela (sem janelas do navegador, que podem ser bloqueadas) */
   $("#fila").onclick = async e => {
     const b = e.target.closest("button[data-a]"); if(!b) return;
-    const cod = b.closest(".it").dataset.cod; let motivo = null;
-    if(b.dataset.a == "DEVOLVIDO"){ motivo = prompt("Motivo da devolução para " + cod + ":"); if(!motivo) return; }
-    try{ await api.decidir(cod, b.dataset.a, motivo); toast(cod + (b.dataset.a=="APROVADO" ? " aprovado." : " devolvido.")); ir("aprovacao"); }
-    catch(er){ toast(er.message, "err"); }
+    const it = b.closest(".it"), cod = it.dataset.cod, box = it.querySelector(".acoes"), a = b.dataset.a;
+    if(a == "cancelar"){ box.innerHTML = ACOES_FILA; return; }
+    if(a == "pre-aprovar"){
+      box.innerHTML = `<div class="msg ok" style="margin:0 0 8px">Aprovar <b>${esc(cod)}</b>? Ela entra na carga do WMS e as fotos ficam prontas para arquivar.</div>
+        <div class="row"><button class="btn ok" data-a="APROVADO" style="margin:0">Confirmar aprovação</button><button class="btn sec" data-a="cancelar" style="margin:0">Cancelar</button></div>`;
+      return;
+    }
+    if(a == "pre-devolver"){
+      box.innerHTML = `<label style="margin-top:0">Motivo da devolução de <b>${esc(cod)}</b> (o conferente vê este texto)</label>
+        <textarea class="motivo" style="min-height:80px" placeholder="ex.: foto da etiqueta ilegível"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn perigo" data-a="DEVOLVIDO" style="margin:0">Confirmar devolução</button><button class="btn sec" data-a="cancelar" style="margin:0">Cancelar</button></div>`;
+      box.querySelector(".motivo").focus();
+      return;
+    }
+    let motivo = null;
+    if(a == "DEVOLVIDO"){
+      motivo = box.querySelector(".motivo").value.trim();
+      if(!motivo){ toast("Escreva o motivo da devolução.", "warn"); box.querySelector(".motivo").focus(); return; }
+    }
+    box.querySelectorAll("button").forEach(x => x.disabled = true);
+    try{ await api.decidir(cod, a, motivo); toast(cod + (a == "APROVADO" ? " aprovado." : " devolvido ao conferente.")); ir("aprovacao"); }
+    catch(er){ toast(er.message, "err"); box.querySelectorAll("button").forEach(x => x.disabled = false); }
   };
   $("#divs").onclick = async e => {
-    const b = e.target.closest("button"); if(!b) return;
-    const id = b.closest(".it").dataset.id; const dec = prompt("Decisão tomada (opcional):") ?? "";
-    try{ await api.resolverDivergencia(id, dec); ir("aprovacao"); } catch(er){ toast(er.message, "err"); }
+    const b = e.target.closest("button[data-d]"); if(!b) return;
+    const it = b.closest(".it"), id = it.dataset.id, box = it.querySelector(".acoes"), d = b.dataset.d;
+    if(d == "cancelar"){ box.innerHTML = ACOES_DIV; return; }
+    if(d == "pre"){
+      box.innerHTML = `<label style="margin-top:0">Decisão tomada (opcional)</label><textarea class="decisao" style="min-height:70px"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn ok" data-d="ok" style="margin:0">Confirmar resolvida</button><button class="btn sec" data-d="cancelar" style="margin:0">Cancelar</button></div>`;
+      box.querySelector(".decisao").focus();
+      return;
+    }
+    box.querySelectorAll("button").forEach(x => x.disabled = true);
+    try{ await api.resolverDivergencia(id, box.querySelector(".decisao").value.trim()); toast("Divergência resolvida."); ir("aprovacao"); }
+    catch(er){ toast(er.message, "err"); box.querySelectorAll("button").forEach(x => x.disabled = false); }
   };
   $("#csv").onclick = () => {
     const linhas = [["COD_PRODUTO","ALTURA_MM","LARGURA_MM","COMPRIMENTO_MM","PESO_BRUTO_G","COLETADO_POR","COLETADO_EM"]]
@@ -821,10 +963,18 @@ tela.aprovacao = async () => {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv"}));
     a.download = "carga-wms-" + new Date().toISOString().slice(0,10) + ".csv"; a.click();
   };
-  $("#lanc").onclick = async () => {
-    if(!confirm("Marcar " + aprov.length + " coleta(s) aprovada(s) como lançadas no WMS?")) return;
+  $("#lancbox").onclick = async e => {
+    const b = e.target.closest("button[data-l]"); if(!b) return;
+    const box = $("#lancbox"), l = b.dataset.l;
+    if(l == "cancelar"){ box.innerHTML = `<button class="btn sec" data-l="pre" style="margin:10px 0 0">Marcar aprovadas como lançadas no WMS</button>`; return; }
+    if(l == "pre"){
+      box.innerHTML = `<div class="msg warn">Marcar ${aprov.length} coleta(s) aprovada(s) como lançadas no WMS? Faça isso só depois de importar o CSV no WMS.</div>
+        <div class="row" style="margin-top:8px"><button class="btn ok" data-l="ok" style="margin:0">Confirmar</button><button class="btn sec" data-l="cancelar" style="margin:0">Cancelar</button></div>`;
+      return;
+    }
+    box.querySelectorAll("button").forEach(x => x.disabled = true);
     try{ for(const m of aprov) await api.decidir(m.cod_produto, "LANCADO_WMS"); toast("Marcadas como lançadas."); ir("aprovacao"); }
-    catch(er){ toast(er.message, "err"); }
+    catch(er){ toast(er.message, "err"); box.querySelectorAll("button").forEach(x => x.disabled = false); }
   };
 };
 
