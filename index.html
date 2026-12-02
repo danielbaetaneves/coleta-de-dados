@@ -414,9 +414,75 @@ const apiSupabase = (() => {
     async resolverDivergencia(id, decisao){
       const d = ok(await cli().from("divergencia").update({status:"RESOLVIDA", decisao: decisao || null}).eq("id", id).select("id"));
       if(!d.length) throw new ErroRegra("Só o aprovador pode fazer isso.");
-    }
+    },
+    /* ---- Arquivamento das fotos no SharePoint (pasta sincronizada pelo OneDrive) ---- */
+    async fotosParaArquivar(){
+      return ok(await cli().from("foto").select("id,cod_produto,caminho,criado_em,material!inner(status)")
+        .is("arquivado_em", null).in("material.status", ["APROVADO","LANCADO_WMS"]).order("cod_produto").order("criado_em"));
+    },
+    async baixarFoto(caminho){ const r = await cli().storage.from(BUCKET).download(caminho); if(r.error) throw traduz(r.error); return r.data; },
+    async marcarArquivada(id, url){
+      const d = ok(await cli().from("foto").update({arquivo_sharepoint:url, arquivado_em:new Date().toISOString()}).eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Só o aprovador pode arquivar fotos.");
+    },
+    async removerDoStorage(caminho){ const r = await cli().storage.from(BUCKET).remove([caminho]); if(r.error) throw traduz(r.error); }
   };
 })();
+
+/* Pasta escolhida para o arquivamento: guardada no navegador (IndexedDB) para não pedir toda vez */
+const pastaDB = {
+  abrir(){ return new Promise((ok, falha) => { const r = indexedDB.open("coleta-dados", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error); }); },
+  async get(){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv").objectStore("kv").get("pastaFotos"); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); }); },
+  async set(h){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv","readwrite"); t.objectStore("kv").put(h, "pastaFotos"); t.oncomplete = () => ok(); }); }
+};
+const SP_FOTOS = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos";
+
+/* Arquivar: baixa do Supabase -> grava na pasta -> confere tamanho -> marca no banco -> só então apaga do Supabase */
+async function arquivarFotos(trocarPasta, progresso){
+  if(!window.showDirectoryPicker) throw new ErroRegra("Arquivamento só funciona no Chrome ou no Edge do computador.");
+  let pasta = trocarPasta ? null : await pastaDB.get();
+  if(pasta){
+    let p = await pasta.queryPermission({mode:"readwrite"});
+    if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
+    if(p != "granted") pasta = null;
+  }
+  if(!pasta){
+    try{ pasta = await window.showDirectoryPicker({id:"coleta-fotos", mode:"readwrite"}); }
+    catch(e){ if(e.name == "AbortError") return null; throw e; }
+    if(!/fotos/i.test(pasta.name) && !confirm(`A pasta escolhida se chama "${pasta.name}". O esperado é a pasta "Fotos" do SharePoint sincronizada no OneDrive ("[OCP Teams] Tarefas - Almoxarifado - Fotos"). Usar mesmo assim?`)) return null;
+    await pastaDB.set(pasta);
+  }
+  const lista = await api.fotosParaArquivar();
+  const ordem = {}, linhas = [];
+  let ok = 0, falhas = 0;
+  for(const [i, f] of lista.entries()){
+    const cod = f.cod_produto; ordem[cod] = (ordem[cod] || 0) + 1;
+    const nome = `${cod}_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[cod]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
+    const agora = new Date().toLocaleString("pt-BR");
+    progresso(`Arquivando ${i+1} de ${lista.length}: ${cod}`);
+    try{
+      const blob = await api.baixarFoto(f.caminho);
+      const dir = await pasta.getDirectoryHandle(cod, {create:true});
+      const fh = await dir.getFileHandle(nome, {create:true});
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      if((await fh.getFile()).size != blob.size) throw new Error("tamanho gravado diferente do baixado");
+      await api.marcarArquivada(f.id, SP_FOTOS + "/" + encodeURIComponent(cod) + "/" + encodeURIComponent(nome));
+      await api.removerDoStorage(f.caminho);
+      linhas.push([agora, cod, f.id, nome, blob.size, "OK", ""]); ok++;
+    }catch(e){
+      linhas.push([agora, cod, f.id, nome, "", "FALHA", String(e.message || e).replace(/[;\r\n]/g, " ")]); falhas++;
+    }
+  }
+  if(linhas.length){
+    const lh = await pasta.getFileHandle("_log_arquivamento.csv", {create:true});
+    const antigo = await (await lh.getFile()).text();
+    const cab = antigo ? "" : "﻿data_hora;cod_produto;foto_id;arquivo;bytes;resultado;detalhe\r\n";
+    const w = await lh.createWritable();
+    await w.write(antigo + cab + linhas.map(l => l.join(";")).join("\r\n") + "\r\n"); await w.close();
+  }
+  return {total: lista.length, ok, falhas, pasta: pasta.name};
+}
 
 /* Camada ativa: base compartilhada. "?demo=1" no endereço força o modo demonstração. */
 const api = (/[?&]demo=1\b/.test(location.search) || !SB_URL || !SB_KEY) ? apiDemo : apiSupabase;
@@ -792,6 +858,7 @@ tela.minhas = async () => {
 tela.aprovacao = async () => {
   if(!U.aprovador) return ir("inicio");
   const fila = await api.fila("ENVIADO"), divs = await api.divergencias(), aprov = await api.fila("APROVADO");
+  const pendArq = api.modo == "supabase" ? (await api.fotosParaArquivar()).length : 0;
   const blocos = [];
   for(const m of fila){
     const fs = await api.fotos(m.cod_produto), oems = await api.oems(m.cod_produto);
@@ -815,7 +882,25 @@ tela.aprovacao = async () => {
     <h3>Carga no WMS (${aprov.length} aprovada(s))</h3>
     <div class="card"><div class="small">Gera um CSV com medidas em mm e peso em g (formato do cadastro de embalagem do WMS, interface I-04).</div>
       <button class="btn pri" id="csv" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Baixar CSV das aprovadas</button>
-      <button class="btn sec" id="lanc" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Marcar aprovadas como lançadas no WMS</button></div>`});
+      <button class="btn sec" id="lanc" style="margin:10px 0 0" ${aprov.length ? "" : "disabled"}>Marcar aprovadas como lançadas no WMS</button></div>
+    ${api.modo == "supabase" ? `<h3>Fotos para o SharePoint (${pendArq} pendente(s))</h3>
+    <div class="card"><div class="small">Grava as fotos das coletas aprovadas na pasta "Fotos" do SharePoint sincronizada no seu OneDrive ("[OCP Teams] Tarefas - Almoxarifado - Fotos") e libera espaço no Supabase. Só funciona no Chrome ou no Edge do computador.</div>
+      <div id="arqmsg"></div>
+      <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar fotos agora</button>
+      <button class="btn sec" id="arqpasta" style="margin:10px 0 0" ${pendArq ? "" : "disabled"}>Arquivar escolhendo outra pasta</button></div>` : ""}`});
+  const arquivar = async (trocar) => {
+    $("#arq").disabled = $("#arqpasta").disabled = true;
+    try{
+      const r = await arquivarFotos(trocar, t => $("#arqmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`);
+      if(!r){ $("#arqmsg").innerHTML = `<div class="msg warn">Arquivamento cancelado. Nada foi alterado.</div>`; $("#arq").disabled = $("#arqpasta").disabled = false; return; }
+      toast(`Arquivadas: ${r.ok} de ${r.total}. Falhas: ${r.falhas}. Pasta: ${r.pasta}.`, r.falhas ? "warn" : "ok");
+      ir("aprovacao");
+    }catch(er){
+      $("#arqmsg").innerHTML = `<div class="msg err">${esc(er.message || er)}</div>`;
+      $("#arq").disabled = $("#arqpasta").disabled = false;
+    }
+  };
+  if($("#arq")){ $("#arq").onclick = () => arquivar(false); $("#arqpasta").onclick = () => arquivar(true); }
   $("#fila").onclick = async e => {
     const b = e.target.closest("button[data-a]"); if(!b) return;
     const cod = b.closest(".it").dataset.cod; let motivo = null;
