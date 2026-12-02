@@ -296,7 +296,14 @@ const apiSupabase = (() => {
     if(!e) return null;
     const m = e.message || String(e);
     if(e.code == "23505") return new ErroRegra(ctx?.dup || "Registro já existe.");
-    if(e.code == "23514") return new ErroRegra("Valor fora da faixa permitida. Confira medidas, peso e códigos.");
+    if(e.code == "23514"){
+      if(/oem_check/.test(m)) return new ErroRegra("Código do cadastro do fabricante: obrigatório quando possui cadastro e diferente do próprio SKU.");
+      if(/_cm_check/.test(m)) return new ErroRegra("Medida fora da faixa (0,1 a 600 cm).");
+      if(/peso_bruto_kg_check/.test(m)) return new ErroRegra("Peso fora da faixa (0,001 a 2.000 kg).");
+      if(/cod_produto_check/.test(m)) return new ErroRegra("Código do produto inválido: sem espaços e em maiúsculas.");
+      if(/fabricante_check|pn_oem_check/.test(m)) return new ErroRegra("Preencha fabricante e PN do fabricante.");
+      return new ErroRegra("Dado recusado pelas regras da base. Confira os campos.");
+    }
     if(e.code == "42501" || /row-level security/i.test(m)) return new ErroRegra("Sem permissão para esta operação.");
     if(e.code == "P0001") return new ErroRegra(m);
     if(/Failed to fetch|NetworkError/i.test(m)) return new ErroRegra("Sem conexão com a internet. Tente de novo.");
@@ -434,7 +441,15 @@ function quadro({titulo, voltar, html, inicio=true}){
 }
 async function ir(nome, ...args){
   try{ await tela[nome](...args); }
-  catch(e){ console.error(e); toast(e.message || "Erro inesperado.", "err"); }
+  catch(e){
+    console.error(e);
+    // Sessão expirada ou encerrada em outra aba: volta para o login em vez de mostrar "sem permissão"
+    if(api.modo == "supabase" && nome != "entrar"){
+      let s = null; try{ s = await api.sessao(); }catch{}
+      if(!s){ U = null; toast("Sua sessão terminou. Entre de novo.", "warn"); return tela.entrar(); }
+    }
+    toast(e.message || "Erro inesperado.", "err");
+  }
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-ir]"); if(b){ e.preventDefault(); ir(b.dataset.ir); }
