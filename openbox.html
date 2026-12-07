@@ -283,6 +283,11 @@ const api = (() => {
       }
       return null;
     },
+    async infoProdutos(){
+      const r = await cli().from("produto").select("codigo", {count:"exact", head:true});
+      const u = ok(await cli().from("produto").select("atualizado_em").order("atualizado_em", {ascending:false}).limit(1));
+      return {total: r.count || 0, em: u[0]?.atualizado_em || null};
+    },
     async infoDepara(){
       const r = await cli().from("depara").select("cbo_norm", {count:"exact", head:true});
       const u = ok(await cli().from("depara").select("carregado_em").order("carregado_em", {ascending:false}).limit(1));
@@ -728,7 +733,12 @@ tela.meus = async () => {
 let fluigExportados = [];
 tela.aprovacao = async () => {
   if(!U.aprovador) return ir("inicio");
-  const [fila, aprov, info, pendArq] = await Promise.all([api.fila(), api.aprovados(), api.infoDepara(), api.fotosParaArquivar()]);
+  const [fila, aprov, info, pendArq, infoP] = await Promise.all([api.fila(), api.aprovados(), api.infoDepara(), api.fotosParaArquivar(), api.infoProdutos()]);
+  /* Bases atualizadas pelo robô (todo dia). Mais de 3 dias sem carga = robô parado (3 para não acusar o fim de semana com o PC desligado). */
+  const diasSem = iso => iso ? (Date.now() - new Date(iso)) / 864e5 : 999;
+  const velhas = [[info, "De x Para"], [infoP, "materiais (OCP_CAD_PRODUTO)"]].filter(([x]) => diasSem(x.em) > 3)
+    .map(([x, n]) => `Base de ${n} sem atualização ${x.em ? "desde " + dataHora(x.em) : "(nunca carregada)"}.`);
+  const avisoBases = velhas.length ? `<div class="msg warn" style="margin:0 0 12px"><b>${velhas.join(" ")}</b> O robô das bases não rodou: confira o log no PC do Daniel ou carregue a planilha à mão no fim desta tela.</div>` : "";
   const res = await api.resolver(fila.concat(aprov).map(r => r.cod_etiqueta));
   const blocos = [];
   for(const r of fila){
@@ -751,7 +761,7 @@ tela.aprovacao = async () => {
     if(c.ok){ vistos.add(res[r.cod_etiqueta][0].cod_m); paraFluig.push(r); } else paraCadastro.push(r);
   }
   const nM = paraFluig.filter(r => cls[r.cod_etiqueta].tipo == "CÓDIGO M").length;
-  quadro({titulo:"Aprovação", voltar:"inicio", html:`
+  quadro({titulo:"Aprovação", voltar:"inicio", html:`${avisoBases}
     <h3>Aguardando aprovação (${fila.length})</h3>
     <div class="lista" id="fila">${blocos.join("") || '<div class="card small">Nada aguardando.</div>'}</div>
     <h3>Aprovados</h3>
@@ -776,9 +786,11 @@ tela.aprovacao = async () => {
     <div class="card">
       <div class="kv"><span>Pares CBO x M carregados</span><b>${fmt(info.total)}</b></div>
       <div class="kv"><span>Última carga</span><b>${info.em ? dataHora(info.em) : "nunca"}</b></div>
+      <div class="kv"><span>Materiais (OCP_CAD_PRODUTO)</span><b>${fmt(infoP.total)}</b></div>
+      <div class="kv"><span>Última carga de materiais</span><b>${infoP.em ? dataHora(infoP.em) : "nunca"}</b></div>
       <button class="btn sec" id="dp">Atualizar De x Para (.xlsx)</button>
       <div id="dpmsg"></div>
-      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código CBO = Ativo e Status Código OCP = Visível. A carga substitui a anterior.</div>
+      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código CBO = Ativo e Status Código OCP = Visível. A carga substitui a anterior. As duas bases são atualizadas todo dia pelo robô do PC do Daniel; o botão é só para quando o robô falhar.</div>
     </div>`});
 
   $("#fila").onclick = async e => {
