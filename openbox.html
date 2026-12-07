@@ -95,6 +95,7 @@ const FOTO_LADO_MAX = 1600, FOTO_QUALIDADE = 0.72;
 const SP_FOTOS_OB = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos%20OB";
 const PASTA_OB = "Fotos OB";   // aceita "Fotos OB" ou o atalho do OneDrive "[OCP Teams] Tarefas - Almoxarifado - Fotos OB"
 const pastaObValida = n => n == PASTA_OB || / - Fotos OB$/.test(n);
+const FOTOS_MIN = 2;   // mínimo de fotos por registro (o banco também exige)
 const LAYOUT_OB = ["CODIGO","GRUPO","SUBGRUPO","DESCRICAO CURTA","DESCRIÇÃO LONGA PT","DESCRIÇÃO CURTA INGLES","DESCRIÇÃO LONGA INGLES",
   "FABRICANTE","REF ANTIGA FABRICANTE","REF FABRICANTE ATUAL","NCM","VISIBILIDADE (PREENCHER COM SIM OU NAO)","CONTRATO (PREENCHER COM SIM OU NAO)","HISTORICO BLOQUEIO"];
 
@@ -611,7 +612,7 @@ tela.registro = async () => {
       <h3>Fotos <span class="small" id="nf"></span></h3>
       <div class="row"><button class="btn pri" id="cam" style="margin:0">Tirar foto</button><button class="btn sec" id="gal" style="margin:0">Da galeria</button></div>
       <div class="fotos" id="grade"></div>
-      <div class="hint">Mínimo de 1 foto. Mostre a etiqueta e a marcação do fabricante.</div>
+      <div class="hint">Mínimo de ${FOTOS_MIN} fotos. Mostre a etiqueta e a marcação do fabricante.</div>
     </div>
     <div id="mo"></div>
     <button class="btn ok" id="env" disabled>Enviar para aprovação</button>
@@ -619,11 +620,11 @@ tela.registro = async () => {
     ${r.status=="EM_COLETA" ? `<div id="exclbox"><button class="btn perigo" data-x="pre">Excluir este registro</button></div>` : ""}`});
   let nF = 0;
   const dados = () => ({fabricante: normTxt($("#fab").value) || null, pn_oem: normTxt($("#pno").value) || null});
-  const validar = () => { const d = dados(); $("#env").disabled = !(d.fabricante && d.pn_oem && nF >= 1); };
+  const validar = () => { const d = dados(); $("#env").disabled = !(d.fabricante && d.pn_oem && nF >= FOTOS_MIN); };
   $("#fab").oninput = $("#pno").oninput = validar;
   const desenhar = async () => {
     const l = await api.fotos(r.id); nF = l.length;
-    $("#nf").innerHTML = nF >= 1 ? `<span class="tag t-ok">${nF} gravada(s)</span>` : `<span class="tag t-err">0 de 1</span>`;
+    $("#nf").innerHTML = nF >= FOTOS_MIN ? `<span class="tag t-ok">${nF} gravada(s)</span>` : `<span class="tag t-err">${nF} de ${FOTOS_MIN}</span>`;
     $("#grade").innerHTML = l.map(f => fotoTile(f, true)).join(""); validar();
   };
   $("#grade").onclick = async e => {
