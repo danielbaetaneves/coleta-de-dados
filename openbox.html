@@ -438,14 +438,15 @@ async function arquivarFotosOb(progresso){
     let p = await pasta.queryPermission({mode:"readwrite"});
     if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
     if(p != "granted") return null;
+    try{ for await (const _ of pasta.keys()) break; }catch(e){ pasta = null; }   // pasta lembrada sumiu (ex.: atalho antigo removido em 07/12)
   }
   if(!pasta){
-    progresso(`Escolha a pasta "${PASTA_OB}" do SharePoint, sincronizada no seu OneDrive.`);
+    progresso(`Escolha a pasta "${PASTA_OB}", dentro de "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados" no seu OneDrive.`);
     let escolhida;
     try{ escolhida = await window.showDirectoryPicker({id:"coleta-fotos-ob", mode:"readwrite"}); }
     catch(e){ if(e.name == "AbortError") return null; throw e; }
     if(!pastaObValida(escolhida.name))
-      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_OB}" (ou o atalho "[OCP Teams] Tarefas - Almoxarifado - Fotos OB") no seu OneDrive. Nada foi alterado.`);
+      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_OB}", dentro de "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados" no seu OneDrive. Nada foi alterado.`);
     pasta = escolhida; await pastaDB.set(pasta);
   }
   const lista = await api.fotosParaArquivar();
