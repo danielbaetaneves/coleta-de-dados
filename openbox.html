@@ -546,7 +546,6 @@ tela.inicio = async () => {
     <button class="btn sec" data-ir="meus">Meus registros</button>
     ${U.aprovador ? `<button class="btn sec" data-ir="aprovacao">Aprovação</button>` : ""}
     <div class="card"><div class="small">Logado como <b>${esc(U.email)}</b>${U.aprovador ? " · aprovador" : ""}</div>
-      <a class="btn sec" href="./" style="margin:10px 0 0;text-align:center;text-decoration:none;display:block">Ir para a Coleta de dados (cubagem)</a>
       <button class="btn sec" id="sair" style="margin:10px 0 0">Sair</button></div>`});
   $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
 };
