@@ -95,7 +95,13 @@ const LIM = {mmMin:1, mmMax:6000, gMin:1, gMax:2000000, densMin:5, densMax:8000,
 const FOTO_LADO_MAX = 1600, FOTO_QUALIDADE = 0.72;
 const STATUS_ARQUIVAVEIS = ["APROVADO","LANCADO_WMS"];
 const SP_FOTOS = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos";
-const PASTA_FOTOS = "[OCP Teams] Tarefas - Almoxarifado - Fotos";
+const PASTA_FOTOS = "Fotos";   // Aplicativos > Coleta de dados > Fotos (atalho "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados" no OneDrive)
+const PASTA_FOTOS_ANTIGA = "[OCP Teams] Tarefas - Almoxarifado - Fotos";   // atalho direto, usado até 07/12
+/* A pasta certa tem o nome certo E o _log_arquivamento.csv dos arquivamentos anteriores (evita gravar numa pasta "Fotos" qualquer e apagar do banco). */
+async function pastaFotosOk(h){
+  if(h.name != PASTA_FOTOS && h.name != PASTA_FOTOS_ANTIGA) return false;
+  try{ await h.getFileHandle("_log_arquivamento.csv"); return true; }catch(e){ return false; }
+}
 const LAYOUT_OB = ["CODIGO","GRUPO","SUBGRUPO","DESCRICAO CURTA","DESCRIÇÃO LONGA PT","DESCRIÇÃO CURTA INGLES","DESCRIÇÃO LONGA INGLES",
   "FABRICANTE","REF ANTIGA FABRICANTE","REF FABRICANTE ATUAL","NCM","VISIBILIDADE (PREENCHER COM SIM OU NAO)","CONTRATO (PREENCHER COM SIM OU NAO)","HISTORICO BLOQUEIO"];
 
@@ -432,19 +438,20 @@ const pastaDB = {
 async function arquivarFotos(progresso){
   if(!window.showDirectoryPicker) throw new ErroRegra("Arquivamento só funciona no Chrome ou no Edge do computador.");
   let pasta = await pastaDB.get();
-  if(pasta && pasta.name != PASTA_FOTOS) pasta = null;
+  if(pasta && pasta.name != PASTA_FOTOS && pasta.name != PASTA_FOTOS_ANTIGA) pasta = null;
   if(pasta){
     let p = await pasta.queryPermission({mode:"readwrite"});
     if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
     if(p != "granted") return null;
+    if(!(await pastaFotosOk(pasta))) pasta = null;   // pasta lembrada sumiu ou mudou (ex.: atalho antigo removido)
   }
   if(!pasta){
-    progresso(`Escolha a pasta "${PASTA_FOTOS}", dentro do seu OneDrive.`);
+    progresso(`Escolha a pasta "Fotos", dentro de "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados" no seu OneDrive.`);
     let escolhida;
     try{ escolhida = await window.showDirectoryPicker({id:"coleta-fotos", mode:"readwrite"}); }
     catch(e){ if(e.name == "AbortError") return null; throw e; }
-    if(escolhida.name != PASTA_FOTOS)
-      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_FOTOS}", dentro de "OneDrive - OceanPact Serviços Marítimos S.A". Nada foi alterado.`);
+    if(!(await pastaFotosOk(escolhida)))
+      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "Fotos" dentro de "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados", no seu OneDrive (a certa tem o arquivo _log_arquivamento.csv). Nada foi alterado.`);
     pasta = escolhida; await pastaDB.set(pasta);
   }
   const lista = await api.fotosParaArquivar();
@@ -895,7 +902,7 @@ tela.aprovacao = async () => {
       <button class="btn pri" id="obcsv" style="margin:10px 0 0" ${obPend.length ? "" : "disabled"}>Baixar planilha de OB para o cadastro</button>
       <div id="obbox"></div></div>
     <h3>Fotos para o SharePoint (${pendArq.length} pendente(s))</h3>
-    <div class="card"><div class="small">Grava as fotos das coletas aprovadas na pasta "${esc(PASTA_FOTOS)}" do seu OneDrive e libera espaço na base. Fotos de OpenBox recebem "OB" no nome. Só no Chrome ou Edge do computador.</div>
+    <div class="card"><div class="small">Grava as fotos das coletas aprovadas na pasta "Fotos" (dentro de "[OCP Teams] Tarefas - Almoxarifado - Coleta de dados") do seu OneDrive e libera espaço na base. Fotos de OpenBox recebem "OB" no nome. Só no Chrome ou Edge do computador.</div>
       <div id="arqmsg"></div>
       <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq.length ? "" : "disabled"}>Arquivar fotos agora</button></div>
     <h3>Base de materiais (OCP_CAD_PRODUTO)</h3>
