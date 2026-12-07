@@ -92,6 +92,9 @@ const SB_URL = "https://tbugohwwqfgwypzlqgin.supabase.co";
 const SB_KEY = "sb_publishable_nN6zzC3fAkk8S7e3VTDR3w_djrxQlO1";   // pública; NUNCA a secret/service_role
 const BUCKET = "fotos";
 const FOTO_LADO_MAX = 1600, FOTO_QUALIDADE = 0.72;
+const SP_FOTOS_OB = "https://oceanpact.sharepoint.com/sites/OCPTeamsTarefas-Almoxarifado/Documentos%20Compartilhados/Aplicativos/Coleta%20de%20dados/Fotos%20OB";
+const PASTA_OB = "Fotos OB";   // aceita "Fotos OB" ou o atalho do OneDrive "[OCP Teams] Tarefas - Almoxarifado - Fotos OB"
+const pastaObValida = n => n == PASTA_OB || / - Fotos OB$/.test(n);
 const LAYOUT_OB = ["CODIGO","GRUPO","SUBGRUPO","DESCRICAO CURTA","DESCRIÇÃO LONGA PT","DESCRIÇÃO CURTA INGLES","DESCRIÇÃO LONGA INGLES",
   "FABRICANTE","REF ANTIGA FABRICANTE","REF FABRICANTE ATUAL","NCM","VISIBILIDADE (PREENCHER COM SIM OU NAO)","CONTRATO (PREENCHER COM SIM OU NAO)","HISTORICO BLOQUEIO"];
 
@@ -310,6 +313,17 @@ const api = (() => {
       for(const it of itens) ok(await cli().from("ob_avulso").update({exportado_fluig_em:agora, exportado_fluig_por:me.email, cod_m_exportado:it.cod_m}).eq("id", it.id));
     },
 
+    /* arquivamento das fotos de registros aprovados na pasta Fotos OB */
+    async fotosParaArquivar(){
+      return ok(await cli().from("ob_avulso_foto").select("id,caminho,criado_em,ob_id,ob_avulso!inner(status,cod_etiqueta)")
+        .is("arquivado_em", null).eq("ob_avulso.status", "APROVADO").order("criado_em").limit(1000));
+    },
+    async baixarFoto(caminho){ const r = await cli().storage.from(BUCKET).download(caminho); if(r.error) throw traduz(r.error); return r.data; },
+    async marcarArquivada(fid, url){
+      const d = ok(await cli().from("ob_avulso_foto").update({arquivado_em:new Date().toISOString(), arquivo_sharepoint:url}).eq("id", fid).select("id"));
+      if(!d.length) throw new ErroRegra("Não foi possível marcar a foto como arquivada.");
+    },
+    async removerDoStorage(caminho){ const r = await cli().storage.from(BUCKET).remove([caminho]); if(r.error) throw traduz(r.error); },
     /* fotos */
     async fotos(id){
       const l = ok(await cli().from("ob_avulso_foto").select("*").eq("ob_id", id).order("criado_em"));
@@ -336,7 +350,7 @@ const api = (() => {
   };
 })();
 
-/* Lê a planilha "De x Para - OCP CBO": só Status Código OCP = Visível; pares CBO x M sem repetição */
+/* Lê a planilha "De x Para - OCP CBO": só Status Código CBO = Ativo e Status Código OCP = Visível; pares CBO x M sem repetição */
 const semAcento = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 async function lerDeparaXlsx(file, progresso){
   const ents = await zipEntradas(file);
@@ -352,8 +366,8 @@ async function lerDeparaXlsx(file, progresso){
       ss.push(xmlTexto(t));
     });
   }
-  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st"};
-  let col = null, linhas = 0, visiveis = 0;
+  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st", "STATUS CODIGO CBO":"stc"};
+  let col = null, linhas = 0, validas = 0;
   const pares = new Map(), rejeitadas = {semCodigo:0, mInvalido:0};
   progresso("Lendo linhas da planilha…");
   await blocos(await textoEntrada(file, ents[folha]), "</row>", seg => {
@@ -369,19 +383,79 @@ async function lerDeparaXlsx(file, progresso){
     if(!col){
       col = {};
       for(const [letra, nome] of Object.entries(cel)){ const k = precisa[semAcento(nome)]; if(k && !col[k]) col[k] = letra; }
-      if(!col.cbo || !col.m || !col.st) throw new ErroRegra("A planilha precisa das colunas Código CBO, Código M OCP e Status Código OCP.");
+      if(!col.cbo || !col.m || !col.st || !col.stc) throw new ErroRegra("A planilha precisa das colunas Código CBO, Código M OCP, Status Código CBO e Status Código OCP.");
       return;
     }
     linhas++;
-    if(semAcento(cel[col.st]) != "VISIVEL") return;
-    visiveis++;
+    if(semAcento(cel[col.st]) != "VISIVEL" || semAcento(cel[col.stc]) != "ATIVO") return;   // De x Para válido: Ativo na CBO e Visível na OCP
+    validas++;
     const cbo = String(cel[col.cbo] || "").trim(), cbo_norm = normEtq(cbo), cod_m = normCod(cel[col.m]);
     if(!cbo_norm){ rejeitadas.semCodigo++; return; }
     if(!ehCodM(cod_m)){ rejeitadas.mInvalido++; return; }
     pares.set(cbo_norm + "|" + cod_m, {cbo_norm, cbo, cod_m});
     if(linhas % 20000 == 0) progresso(`Lidas ${fmt(linhas)} linhas…`);
   });
-  return {linhas, visiveis, rejeitadas, pares: [...pares.values()]};
+  return {linhas, validas, rejeitadas, pares: [...pares.values()]};
+}
+
+/* =====================================================================
+   ARQUIVAMENTO NA PASTA "Fotos OB" DO SHAREPOINT (Chrome/Edge do computador,
+   pasta sincronizada pelo OneDrive). Grava, confere o tamanho, marca e só então apaga do Supabase.
+   ===================================================================== */
+const pastaDB = {
+  abrir(){ return new Promise((ok, falha) => { const r = indexedDB.open("coleta-dados", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => falha(r.error); }); },
+  async get(){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv").objectStore("kv").get("pastaFotosOB"); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); }); },
+  async set(h){ const db = await this.abrir(); return new Promise(ok => { const t = db.transaction("kv","readwrite"); t.objectStore("kv").put(h, "pastaFotosOB"); t.oncomplete = () => ok(); }); }
+};
+async function arquivarFotosOb(progresso){
+  if(!window.showDirectoryPicker) throw new ErroRegra("Arquivamento só funciona no Chrome ou no Edge do computador.");
+  let pasta = await pastaDB.get();
+  if(pasta && !pastaObValida(pasta.name)) pasta = null;
+  if(pasta){
+    let p = await pasta.queryPermission({mode:"readwrite"});
+    if(p != "granted") p = await pasta.requestPermission({mode:"readwrite"});
+    if(p != "granted") return null;
+  }
+  if(!pasta){
+    progresso(`Escolha a pasta "${PASTA_OB}" do SharePoint, sincronizada no seu OneDrive.`);
+    let escolhida;
+    try{ escolhida = await window.showDirectoryPicker({id:"coleta-fotos-ob", mode:"readwrite"}); }
+    catch(e){ if(e.name == "AbortError") return null; throw e; }
+    if(!pastaObValida(escolhida.name))
+      throw new ErroRegra(`Pasta errada ("${escolhida.name}"). Escolha a pasta "${PASTA_OB}" (ou o atalho "[OCP Teams] Tarefas - Almoxarifado - Fotos OB") no seu OneDrive. Nada foi alterado.`);
+    pasta = escolhida; await pastaDB.set(pasta);
+  }
+  const lista = await api.fotosParaArquivar();
+  const ordem = {}, linhas = [];
+  let ok = 0, falhas = 0;
+  for(const [i, f] of lista.entries()){
+    const cod = f.ob_avulso.cod_etiqueta;
+    ordem[cod] = (ordem[cod] || 0) + 1;
+    const nome = `${cod}_OB_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[cod]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
+    const agora = new Date().toLocaleString("pt-BR");
+    progresso(`Arquivando ${i+1} de ${lista.length}: ${cod}`);
+    try{
+      const blob = await api.baixarFoto(f.caminho);
+      const dir = await pasta.getDirectoryHandle(cod, {create:true});
+      const fh = await dir.getFileHandle(nome, {create:true});
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      if((await fh.getFile()).size != blob.size) throw new Error("tamanho gravado diferente do baixado");
+      await api.marcarArquivada(f.id, SP_FOTOS_OB + "/" + encodeURIComponent(cod) + "/" + encodeURIComponent(nome));
+      await api.removerDoStorage(f.caminho);
+      linhas.push([agora, cod, f.id, nome, blob.size, "OK", ""]); ok++;
+    }catch(e){
+      linhas.push([agora, cod, f.id, nome, "", "FALHA", String(e.message || e).replace(/[;\r\n]/g, " ")]); falhas++;
+    }
+  }
+  if(linhas.length){
+    const lh = await pasta.getFileHandle("_log_arquivamento.csv", {create:true});
+    const antigo = await (await lh.getFile()).text();
+    const cab = antigo ? "" : "\ufeffdata_hora;cod_etiqueta;foto_id;arquivo;bytes;resultado;detalhe\r\n";
+    const w = await lh.createWritable();
+    await w.write(antigo + cab + linhas.map(l => l.join(";")).join("\r\n") + "\r\n"); await w.close();
+  }
+  return {total: lista.length, ok, falhas};
 }
 
 /* =====================================================================
@@ -624,7 +698,7 @@ tela.meus = async () => {
 let fluigExportados = [];
 tela.aprovacao = async () => {
   if(!U.aprovador) return ir("inicio");
-  const [fila, aprov, info] = await Promise.all([api.fila(), api.aprovados(), api.infoDepara()]);
+  const [fila, aprov, info, pendArq] = await Promise.all([api.fila(), api.aprovados(), api.infoDepara(), api.fotosParaArquivar()]);
   const res = await api.resolver(fila.concat(aprov).map(r => r.cod_etiqueta));
   const blocos = [];
   for(const r of fila){
@@ -652,13 +726,20 @@ tela.aprovacao = async () => {
       <button class="btn sec" id="saneam" ${paraCadastro.length ? "" : "disabled"}>Baixar lista para o cadastro (${paraCadastro.length})</button>
       <div class="hint">A lista do cadastro não é marcada: quando o De x Para for corrigido e a planilha carregada de novo, o item passa sozinho para "Prontos para o Fluig".</div>
     </div>
+    <h3>Fotos para o SharePoint</h3>
+    <div class="card">
+      <div class="kv"><span>Fotos de registros aprovados ainda no Supabase</span><b>${pendArq.length}</b></div>
+      <div class="small">Grava na pasta "Fotos OB" (SharePoint, sincronizada no OneDrive), uma subpasta por código de etiqueta. Só no Chrome ou Edge do computador. Na primeira vez o navegador pede para escolher a pasta e autorizar.</div>
+      <div id="arqmsg"></div>
+      <button class="btn pri" id="arq" style="margin:10px 0 0" ${pendArq.length ? "" : "disabled"}>Arquivar fotos em Fotos OB</button>
+    </div>
     <h3>Base De x Para</h3>
     <div class="card">
       <div class="kv"><span>Pares CBO x M carregados</span><b>${fmt(info.total)}</b></div>
       <div class="kv"><span>Última carga</span><b>${info.em ? dataHora(info.em) : "nunca"}</b></div>
       <button class="btn sec" id="dp">Atualizar De x Para (.xlsx)</button>
       <div id="dpmsg"></div>
-      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código OCP = Visível. A carga substitui a anterior.</div>
+      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código CBO = Ativo e Status Código OCP = Visível. A carga substitui a anterior.</div>
     </div>`});
 
   $("#fila").onclick = async e => {
@@ -699,16 +780,25 @@ tela.aprovacao = async () => {
       .concat(paraCadastro.map(r => [r.cod_etiqueta, r.cod_digitado, situacaoDepara(res[r.cod_etiqueta]), res[r.cod_etiqueta].map(x => x.cod_m).join(" / "),
         r.fabricante, r.pn_oem, r.registrado_por, dataHora(r.decidido_em)])));
   };
+  $("#arq").onclick = async () => {
+    $("#arq").disabled = true;
+    try{
+      const r = await arquivarFotosOb(t => $("#arqmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`);
+      if(!r){ $("#arqmsg").innerHTML = `<div class="msg warn">Arquivamento cancelado. Nada foi alterado.</div>`; $("#arq").disabled = false; return; }
+      toast(`Arquivadas: ${r.ok} de ${r.total}. Falhas: ${r.falhas}.`, r.falhas ? "warn" : "ok");
+      tela.aprovacao();
+    }catch(er){ $("#arqmsg").innerHTML = `<div class="msg err">${esc(er.message || er)}</div>`; $("#arq").disabled = false; }
+  };
   $("#dp").onclick = () => { const i = $("#inDepara"); i.value = ""; i.click(); };
   $("#inDepara").onchange = async () => {
     const f = $("#inDepara").files[0]; if(!f) return;
     const msg = t => $("#dpmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`;
     try{
       const r = await lerDeparaXlsx(f, msg);
-      if(!r.pares.length) throw new ErroRegra("Nenhuma linha Visível com código CBO e código M válidos.");
+      if(!r.pares.length) throw new ErroRegra("Nenhuma linha Ativo/Visível com código CBO e código M válidos.");
       $("#carregando").textContent = "Gravando De x Para…"; $("#carregando").style.display = "flex";
       try{ await api.gravarDepara(r.pares, t => $("#carregando").textContent = t); } finally { $("#carregando").style.display = "none"; }
-      toast(`De x Para atualizado: ${fmt(r.pares.length)} pares (de ${fmt(r.visiveis)} linhas Visível em ${fmt(r.linhas)}). Rejeitadas: ${r.rejeitadas.semCodigo} sem código CBO, ${r.rejeitadas.mInvalido} com código M inválido.`);
+      toast(`De x Para atualizado: ${fmt(r.pares.length)} pares (de ${fmt(r.validas)} linhas Ativo/Visível em ${fmt(r.linhas)}). Rejeitadas: ${r.rejeitadas.semCodigo} sem código CBO, ${r.rejeitadas.mInvalido} com código M inválido.`);
       tela.aprovacao();
     }catch(er){ $("#dpmsg").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
   };
