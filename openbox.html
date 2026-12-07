@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b5b86">
+<title>OpenBox avulso</title>
+<style>
+:root{
+  --azul:#2b5b86; --azul2:#4f8cc4; --azulcl:#e3edf7; --fundo:#eef2f7; --card:#fff; --bd:#d6dee8;
+  --tx:#1d2733; --mut:#6b7785; --verde:#2e7d4f; --verdecl:#dff1e6; --verm:#b3261e; --vermcl:#fbe3e1;
+  --amar:#9a6200; --amarcl:#fff1d6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fundo);color:var(--tx);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:16px}
+#app{max-width:560px;margin:0 auto;min-height:100vh;background:var(--fundo)}
+header{background:linear-gradient(135deg,var(--azul),#5e9bd0);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+header .vol{background:none;border:0;color:#fff;font-size:28px;line-height:1;padding:0 6px;cursor:pointer}
+header .tt{flex:1;min-width:0}
+header .ap{font-size:12px;opacity:.85}
+header h1{margin:2px 0 0;font-size:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .home{background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+main{padding:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:15px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input[type=text],input[type=email],input[type=password],select,textarea{
+  width:100%;padding:12px;border:1px solid #c2ccd8;border-radius:10px;font-size:17px;font-family:inherit;background:#fff;color:var(--tx)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--azul2);border-color:var(--azul2)}
+textarea{min-height:120px;resize:vertical}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:600;cursor:pointer;margin:0 0 10px;font-family:inherit}
+.btn.pri{background:var(--azul);color:#fff}
+.btn.sec{background:#fff;color:var(--azul);border:1px solid var(--azul2)}
+.btn.ok{background:var(--verde);color:#fff}
+.btn.alt{background:#fff;color:var(--amar);border:1px solid var(--amar)}
+.btn.perigo{background:#fff;color:var(--verm);border:1px solid var(--verm)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.seg{display:flex;border:1px solid #c2ccd8;border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;background:#fff;padding:12px;font-size:16px;font-family:inherit;cursor:pointer;color:var(--tx)}
+.seg button+button{border-left:1px solid #c2ccd8}
+.seg button.on{background:var(--azul);color:#fff}
+.msg{font-size:14px;padding:10px 12px;border-radius:10px;margin-top:10px}
+.msg.err{background:var(--vermcl);color:var(--verm)}.msg.warn{background:var(--amarcl);color:var(--amar)}
+.msg.ok{background:var(--verdecl);color:var(--verde)}.msg.info{background:var(--azulcl);color:#24425e}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eef1f5;font-size:15px}
+.kv:last-child{border:0}.kv span{color:var(--mut)}.kv b{text-align:right;font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap}
+.t-ok{background:var(--verdecl);color:var(--verde)}.t-err{background:var(--vermcl);color:var(--verm)}
+.t-warn{background:var(--amarcl);color:var(--amar)}.t-info{background:var(--azulcl);color:#24425e}
+.fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.foto{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#dde5ee}
+.foto img{width:100%;height:100%;object-fit:cover;display:block}
+.foto .x{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:50%;min-width:28px;height:28px;font-size:15px;cursor:pointer}
+.foto .ob{position:absolute;left:4px;bottom:4px;background:var(--amar);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px}
+.lista .it{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px}
+.lista .it.acao{border:2px solid var(--azul2)}
+.lista .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lista .top b{font-size:16px}
+.small{font-size:13px;color:var(--mut)}
+.prod{font-size:14px;line-height:1.35}
+.oem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eef1f5;font-size:14px}
+.oem:last-child{border:0}
+.oem button{border:0;background:var(--vermcl);color:var(--verm);border-radius:8px;padding:6px 10px;cursor:pointer}
+.ok-grande{font-size:56px;text-align:center;color:var(--verde);margin:10px 0}
+.centro{text-align:center}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92%;padding:12px 16px;border-radius:10px;font-size:15px;z-index:50;display:none;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#carregando{position:fixed;inset:0;background:rgba(238,242,247,.7);display:none;align-items:center;justify-content:center;z-index:40;font-size:16px;color:var(--azul)}
+.hint{font-size:12px;color:var(--mut);margin-top:6px}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="carregando">Salvando…</div>
+<input type="file" id="inCamera" accept="image/*" capture="environment">
+<input type="file" id="inGaleria" accept="image/*" multiple>
+<input type="file" id="inDepara" accept=".xlsx">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   OpenBox avulso (paliativo) — 07/12/2026
+   Código da etiqueta digitado (CBO/SAP ou M) + fabricante original + PN + fotos (mín. 1).
+   Mesmo Supabase, login e aprovadores da Coleta de dados. Regras no banco:
+   supabase-openbox-avulso.sql. Partes comuns copiadas de index.html.
+   ===================================================================== */
+const SB_URL = "https://tbugohwwqfgwypzlqgin.supabase.co";
+const SB_KEY = "sb_publishable_nN6zzC3fAkk8S7e3VTDR3w_djrxQlO1";   // pública; NUNCA a secret/service_role
+const BUCKET = "fotos";
+const FOTO_LADO_MAX = 1600, FOTO_QUALIDADE = 0.72;
+const LAYOUT_OB = ["CODIGO","GRUPO","SUBGRUPO","DESCRICAO CURTA","DESCRIÇÃO LONGA PT","DESCRIÇÃO CURTA INGLES","DESCRIÇÃO LONGA INGLES",
+  "FABRICANTE","REF ANTIGA FABRICANTE","REF FABRICANTE ATUAL","NCM","VISIBILIDADE (PREENCHER COM SIM OU NAO)","CONTRATO (PREENCHER COM SIM OU NAO)","HISTORICO BLOQUEIO"];
+
+/* ---------- utilidades ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const normCod = s => String(s ?? "").replace(/\s+/g, "").toUpperCase();
+const normTxt = s => String(s ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+function inteiro(s){                   // mm e g: aceita "1.250", "1250" e "1250,4" (arredonda)
+  let t = String(s ?? "").trim().replace(/\s/g, "");
+  if(!t) return null;
+  if(t.includes(",")){ t = t.replace(/\./g, "").replace(",", "."); }
+  else if(/^\d{1,3}(\.\d{3})+$/.test(t)){ t = t.replace(/\./g, ""); }
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n) : NaN;
+}
+const fmt = (n, d=0) => n == null ? "—" : Number(n).toLocaleString("pt-BR", {minimumFractionDigits:d, maximumFractionDigits:d});
+const dataHora = iso => iso ? new Date(iso).toLocaleString("pt-BR", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
+const medidas = m => m && m.altura_mm != null ? `${fmt(m.altura_mm)} × ${fmt(m.largura_mm)} × ${fmt(m.comprimento_mm)} mm` : "—";
+const peso = m => m && m.peso_bruto_g != null ? `${fmt(m.peso_bruto_g)} g` : "—";
+function toast(t, tipo="ok"){
+  const e = $("#toast"); e.textContent = t;
+  e.style.background = tipo=="err" ? "#b3261e" : tipo=="warn" ? "#9a6200" : "#2e7d4f"; e.style.color = "#fff";
+  e.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(()=> e.style.display="none", tipo=="err"?5000:2800);
+}
+async function ocupado(fn, texto="Salvando…"){ $("#carregando").textContent = texto; $("#carregando").style.display="flex"; try{ return await fn(); } finally { $("#carregando").style.display="none"; } }
+class ErroRegra extends Error {}
+
+function reduzirFoto(arquivo){
+  return new Promise((ok, falha) => {
+    const img = new Image(), url = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      const k = Math.min(1, FOTO_LADO_MAX / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : falha(new Error("Não foi possível processar a foto.")), "image/jpeg", FOTO_QUALIDADE);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); falha(new Error("Arquivo de imagem inválido.")); };
+    img.src = url;
+  });
+}
+const fotoTile = (f, remover) => f.url
+  ? `<div class="foto"><a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" alt="foto" loading="lazy"></a>${f.tipo=="OB" ? '<span class="ob">OB</span>' : ""}${remover ? `<button class="x" data-id="${esc(f.id)}" aria-label="Remover">✕</button>` : ""}</div>`
+  : `<div class="foto" style="display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;padding:6px">${f.sharepoint ? `<a href="${esc(f.sharepoint)}" target="_blank" rel="noopener">${f.tipo=="OB"?"OB · ":""}Arquivada no SharePoint</a>` : "Foto indisponível"}</div>`;
+/* Remoção de foto em dois toques (sem janela do navegador) */
+function armarRemocao(b){
+  if(b.dataset.arm == "1") return true;
+  b.dataset.arm = "1"; b.textContent = "Remover?";
+  Object.assign(b.style, {borderRadius:"14px", padding:"0 10px", background:"#b3261e"});
+  setTimeout(() => { if(b.isConnected){ b.dataset.arm = ""; b.textContent = "✕"; b.removeAttribute("style"); } }, 4000);
+  return false;
+}
+function baixarCsv(nome, linhas){
+  const cel = v => { const s = String(v ?? ""); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = "﻿" + linhas.map(l => l.map(cel).join(";")).join("\r\n") + "\r\n";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* =====================================================================
+   CAMADA DE DADOS — Supabase
+   ===================================================================== */
+/* leitor de .xlsx em fluxo (copiado de index.html) */
+async function zipEntradas(file){
+  const fim = await file.slice(Math.max(0, file.size - 70000)).arrayBuffer(), dv = new DataView(fim);
+  let eocd = -1;
+  for(let i = fim.byteLength - 22; i >= 0; i--) if(dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  if(eocd < 0) throw new ErroRegra("Arquivo .xlsx inválido.");
+  const qtd = dv.getUint16(eocd + 10, true), cdTam = dv.getUint32(eocd + 12, true), cdOff = dv.getUint32(eocd + 16, true);
+  const cd = new DataView(await file.slice(cdOff, cdOff + cdTam).arrayBuffer());
+  const ents = {}; let p = 0;
+  for(let k = 0; k < qtd; k++){
+    if(cd.getUint32(p, true) !== 0x02014b50) break;
+    const metodo = cd.getUint16(p + 10, true), comp = cd.getUint32(p + 20, true);
+    const nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true), off = cd.getUint32(p + 42, true);
+    const nome = new TextDecoder().decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+    ents[nome] = {metodo, comp, off}; p += 46 + nl + xl + cl;
+  }
+  return ents;
+}
+async function textoEntrada(file, e){
+  const lh = new DataView(await file.slice(e.off, e.off + 30).arrayBuffer());
+  const ini = e.off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+  let s = file.slice(ini, ini + e.comp).stream();
+  if(e.metodo === 8) s = s.pipeThrough(new DecompressionStream("deflate-raw"));
+  return s.pipeThrough(new TextDecoderStream());
+}
+async function blocos(stream, fecha, cb){
+  const r = stream.getReader(); let buf = "";
+  for(;;){
+    const {done, value} = await r.read(); if(done) break;
+    buf += value; let ult = 0, pos;
+    while((pos = buf.indexOf(fecha, ult)) >= 0){ cb(buf.slice(ult, pos + fecha.length)); ult = pos + fecha.length; }
+    buf = buf.slice(ult);
+  }
+}
+const xmlTexto = s => s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, (m, g) =>
+    g == "lt" ? "<" : g == "gt" ? ">" : g == "amp" ? "&" : g == "quot" ? '"' : g == "apos" ? "'" :
+    String.fromCodePoint(g[1] == "x" ? parseInt(g.slice(2), 16) : parseInt(g.slice(1), 10)))
+  .replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => String.fromCharCode(parseInt(h, 16))).replace(/\u0000/g, "").trim();
+
+/* =====================================================================
+   API do OpenBox avulso (tabelas depara, ob_avulso, ob_avulso_foto)
+   ===================================================================== */
+const normEtq = s => String(s ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+const ehCodM = c => /^M\d{9}$/.test(c);
+const api = (() => {
+  let sb = null, me = null;
+  const cli = () => {
+    if(sb) return sb;
+    if(!window.supabase) throw new ErroRegra("Não foi possível carregar a biblioteca de login. Verifique a internet e recarregue a página.");
+    sb = window.supabase.createClient(SB_URL, SB_KEY);
+    return sb;
+  };
+  const traduz = (e, ctx) => {
+    if(!e) return null;
+    const m = e.message || String(e);
+    if(e.code == "23505") return new ErroRegra(ctx?.dup || "Registro já existe.");
+    if(e.code == "23514") return new ErroRegra("Dado recusado pelas regras da base. Confira os campos.");
+    if(e.code == "42501" || /row-level security/i.test(m)) return new ErroRegra("Sem permissão para esta operação.");
+    if(e.code == "P0001") return new ErroRegra(m);
+    if(/Failed to fetch|NetworkError/i.test(m)) return new ErroRegra("Sem conexão com a internet. Tente de novo.");
+    return new ErroRegra(m);
+  };
+  const ok = (r, ctx) => { if(r.error) throw traduz(r.error, ctx); return r.data; };
+  async function montarUsuario(user){
+    if(!user) return null;
+    const email = (user.email || "").toLowerCase();
+    const apr = ok(await cli().from("aprovadores").select("email").eq("email", email).maybeSingle());
+    me = {email, aprovador: !!apr, precisaTrocar: !(user.user_metadata && user.user_metadata.senha_definida)};
+    return me;
+  }
+  return {
+    async sessao(){ const {data} = await cli().auth.getSession(); return data.session ? montarUsuario(data.session.user) : null; },
+    async entrar(email, senha){
+      email = String(email||"").trim().toLowerCase();
+      if(!email || !senha) throw new ErroRegra("Informe e-mail e senha.");
+      const r = await cli().auth.signInWithPassword({email, password:senha});
+      if(r.error) throw new ErroRegra(/invalid/i.test(r.error.message) ? "E-mail ou senha incorretos." : r.error.message);
+      return montarUsuario(r.data.user);
+    },
+    async trocarSenha(nova){
+      if(!nova || nova.length < 8) throw new ErroRegra("A nova senha precisa ter pelo menos 8 caracteres.");
+      const r = await cli().auth.updateUser({password:nova, data:{senha_definida:true}});
+      if(r.error) throw new ErroRegra(/different from the old/i.test(r.error.message) ? "A nova senha precisa ser diferente da senha inicial." : r.error.message);
+      return montarUsuario(r.data.user);
+    },
+    async sair(){ await cli().auth.signOut(); me = null; },
+
+    /* De x Para e cadastro: devolve {codEtq: [{cod_m, descricao}]} */
+    async resolver(cods){
+      const res = {}; cods = [...new Set(cods)];
+      for(const c of cods) res[c] = ehCodM(c) ? [{cod_m:c, proprio:true}] : [];
+      const cbo = cods.filter(c => !ehCodM(c));
+      for(let i = 0; i < cbo.length; i += 200){
+        const d = ok(await cli().from("depara").select("cbo_norm,cod_m").in("cbo_norm", cbo.slice(i, i+200)));
+        d.forEach(x => res[x.cbo_norm].push({cod_m:x.cod_m}));
+      }
+      const ms = [...new Set(Object.values(res).flat().map(x => x.cod_m))];
+      const desc = {};
+      for(let i = 0; i < ms.length; i += 200){
+        ok(await cli().from("produto").select("codigo,descricao").in("codigo", ms.slice(i, i+200))).forEach(p => desc[p.codigo] = p.descricao);
+      }
+      for(const c of cods){
+        res[c].forEach(x => x.descricao = desc[x.cod_m] || null);
+        if(ehCodM(c) && !desc[c]) res[c] = [];          // M digitado que não existe no cadastro
+      }
+      return res;
+    },
+    async infoDepara(){
+      const r = await cli().from("depara").select("cbo_norm", {count:"exact", head:true});
+      const u = ok(await cli().from("depara").select("carregado_em").order("carregado_em", {ascending:false}).limit(1));
+      return {total: r.count || 0, em: u[0]?.carregado_em || null};
+    },
+    async gravarDepara(pares, progresso){
+      const carga = crypto.randomUUID(), agora = new Date().toISOString();
+      for(let i = 0; i < pares.length; i += 1000){
+        ok(await cli().from("depara").upsert(pares.slice(i, i+1000).map(p => ({...p, carga, carregado_em:agora})), {onConflict:"cbo_norm,cod_m"}));
+        progresso(`Gravados ${fmt(Math.min(i+1000, pares.length))} de ${fmt(pares.length)}…`);
+      }
+      ok(await cli().from("depara").delete().neq("carga", carga));   // tira o que saiu da planilha
+    },
+
+    /* registros */
+    async registro(cod){ return ok(await cli().from("ob_avulso").select("*").eq("cod_etiqueta", cod).maybeSingle()); },
+    async porId(id){ return ok(await cli().from("ob_avulso").select("*").eq("id", id).maybeSingle()); },
+    async iniciar(cod, digitado){
+      try{ return ok(await cli().from("ob_avulso").insert({cod_etiqueta:cod, cod_digitado:digitado}).select("*").single()); }
+      catch(e){
+        const r = await this.registro(cod);
+        if(r) throw new ErroRegra("Este código acabou de ser iniciado por " + r.registrado_por + ".");
+        throw e;
+      }
+    },
+    async salvar(id, v){
+      const d = ok(await cli().from("ob_avulso").update(v).eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Este registro não está aberto para você.");
+    },
+    async excluir(id){
+      const fs = ok(await cli().from("ob_avulso_foto").select("caminho").eq("ob_id", id));
+      const d = ok(await cli().from("ob_avulso").delete().eq("id", id).select("id"));
+      if(!d.length) throw new ErroRegra("Só dá para excluir o seu registro em aberto.");
+      if(fs.length) await cli().storage.from(BUCKET).remove(fs.map(f => f.caminho));
+    },
+    async meus(){ return ok(await cli().from("ob_avulso").select("*").eq("registrado_por", me.email).order("atualizado_em", {ascending:false}).limit(300)); },
+    async fila(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "ENVIADO").order("enviado_em").limit(300)); },
+    async aprovados(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "APROVADO").is("exportado_fluig_em", null).order("decidido_em").limit(2000)); },
+    async decidir(id, status, motivo){
+      const d = ok(await cli().from("ob_avulso").update({status, motivo_devolucao: motivo || null}).eq("id", id).eq("status", "ENVIADO").select("id"));
+      if(!d.length) throw new ErroRegra("Registro já foi decidido por outra pessoa.");
+    },
+    async marcarFluig(itens){
+      const agora = new Date().toISOString();
+      for(const it of itens) ok(await cli().from("ob_avulso").update({exportado_fluig_em:agora, exportado_fluig_por:me.email, cod_m_exportado:it.cod_m}).eq("id", it.id));
+    },
+
+    /* fotos */
+    async fotos(id){
+      const l = ok(await cli().from("ob_avulso_foto").select("*").eq("ob_id", id).order("criado_em"));
+      const vivos = l.filter(f => !f.arquivado_em), url = {};
+      if(vivos.length){
+        const r = await cli().storage.from(BUCKET).createSignedUrls(vivos.map(f => f.caminho), 3600);
+        if(!r.error) r.data.forEach(x => { if(x.signedUrl) url[x.path] = x.signedUrl; });
+      }
+      return l.map(f => ({id:f.id, url: url[f.caminho] || null, sharepoint: f.arquivo_sharepoint}));
+    },
+    async enviarFoto(id, blob){
+      const caminho = "avulso/" + id + "/" + crypto.randomUUID() + ".jpg";
+      const up = await cli().storage.from(BUCKET).upload(caminho, blob, {contentType:"image/jpeg", upsert:false});
+      if(up.error) throw traduz(up.error);
+      const r = await cli().from("ob_avulso_foto").insert({ob_id:id, caminho});
+      if(r.error){ await cli().storage.from(BUCKET).remove([caminho]); throw traduz(r.error); }
+    },
+    async apagarFoto(fid){
+      const f = ok(await cli().from("ob_avulso_foto").select("caminho").eq("id", fid).maybeSingle()); if(!f) return;
+      const d = ok(await cli().from("ob_avulso_foto").delete().eq("id", fid).select("id"));
+      if(!d.length) throw new ErroRegra("Você não pode remover esta foto.");
+      await cli().storage.from(BUCKET).remove([f.caminho]);
+    }
+  };
+})();
+
+/* Lê a planilha "De x Para - OCP CBO": só Status Código OCP = Visível; pares CBO x M sem repetição */
+const semAcento = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+async function lerDeparaXlsx(file, progresso){
+  const ents = await zipEntradas(file);
+  const ssNome = Object.keys(ents).find(n => /sharedStrings\.xml$/i.test(n));
+  const folha = Object.keys(ents).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => ents[b].comp - ents[a].comp)[0];
+  if(!folha) throw new ErroRegra("Não achei a planilha dentro do arquivo.");
+  const ss = [];
+  if(ssNome){
+    progresso("Lendo textos da planilha…");
+    await blocos(await textoEntrada(file, ents[ssNome]), "</si>", seg => {
+      const si = seg.slice(seg.lastIndexOf("<si"));
+      let t = ""; for(const m of si.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)) t += m[1];
+      ss.push(xmlTexto(t));
+    });
+  }
+  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st"};
+  let col = null, linhas = 0, visiveis = 0;
+  const pares = new Map(), rejeitadas = {semCodigo:0, mInvalido:0};
+  progresso("Lendo linhas da planilha…");
+  await blocos(await textoEntrada(file, ents[folha]), "</row>", seg => {
+    const cel = {};
+    for(const m of seg.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+      const t = (m[2].match(/t="(\w+)"/) || [])[1], corpo = m[3] || "";
+      let v = "";
+      if(t == "s"){ const x = corpo.match(/<v>(\d+)<\/v>/); v = x ? ss[+x[1]] ?? "" : ""; }
+      else if(t == "inlineStr"){ for(const y of corpo.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)) v += y[1]; v = xmlTexto(v); }
+      else { const x = corpo.match(/<v>([\s\S]*?)<\/v>/); v = x ? xmlTexto(x[1]) : ""; }
+      cel[m[1]] = v;
+    }
+    if(!col){
+      col = {};
+      for(const [letra, nome] of Object.entries(cel)){ const k = precisa[semAcento(nome)]; if(k && !col[k]) col[k] = letra; }
+      if(!col.cbo || !col.m || !col.st) throw new ErroRegra("A planilha precisa das colunas Código CBO, Código M OCP e Status Código OCP.");
+      return;
+    }
+    linhas++;
+    if(semAcento(cel[col.st]) != "VISIVEL") return;
+    visiveis++;
+    const cbo = String(cel[col.cbo] || "").trim(), cbo_norm = normEtq(cbo), cod_m = normCod(cel[col.m]);
+    if(!cbo_norm){ rejeitadas.semCodigo++; return; }
+    if(!ehCodM(cod_m)){ rejeitadas.mInvalido++; return; }
+    pares.set(cbo_norm + "|" + cod_m, {cbo_norm, cbo, cod_m});
+    if(linhas % 20000 == 0) progresso(`Lidas ${fmt(linhas)} linhas…`);
+  });
+  return {linhas, visiveis, rejeitadas, pares: [...pares.values()]};
+}
+
+/* =====================================================================
+   TELAS
+   ===================================================================== */
+let U = null, S = {};
+const tela = {};
+function quadro({titulo, voltar, html, inicio=true}){
+  $("#app").innerHTML = `
+    <header>
+      ${voltar ? `<button class="vol" data-ir="${voltar}" aria-label="Voltar">‹</button>` : ""}
+      <div class="tt"><div class="ap">OpenBox avulso</div><h1>${titulo}</h1></div>
+      ${inicio && U ? `<button class="home" data-ir="inicio">Início</button>` : ""}
+    </header>
+    <main>${html}</main>`;
+  window.scrollTo(0,0);
+}
+async function ir(nome, ...args){
+  try{ await tela[nome](...args); }
+  catch(e){
+    console.error(e);
+    if(nome != "entrar"){
+      let s = null; try{ s = await api.sessao(); }catch{}
+      if(!s){ U = null; toast("Sua sessão terminou. Entre de novo.", "warn"); return tela.entrar(); }
+    }
+    toast(e.message || "Erro inesperado.", "err");
+  }
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if(b){ e.preventDefault(); ir(b.dataset.ir); } });
+const corStatus = s => ({EM_COLETA:"t-warn", DEVOLVIDO:"t-err", ENVIADO:"t-info", APROVADO:"t-ok"}[s] || "t-info");
+
+/* Situação do De x Para para um código de etiqueta */
+function cardDepara(cod, lista){
+  if(!lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Sem De x Para para ${esc(cod)}.</b> Registre normalmente: o aprovador encaminha ao time de cadastro para o saneamento.</div>`;
+  if(lista[0].proprio) return `<div class="card prod"><div class="small">Código M (cadastro OCP)</div><b>${esc(lista[0].descricao || "")}</b></div>`;
+  const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
+  return `<div class="card prod"><div class="small">${lista.length == 1 ? "De x Para encontrado" : `De x Para com ${lista.length} códigos M: o aprovador encaminha ao cadastro`}</div>${itens}</div>`;
+}
+const situacaoDepara = l => !l.length ? "SEM DE-PARA" : l.length > 1 ? "DE-PARA COM " + l.length + " CÓDIGOS M" : "OK";
+
+/* ---------- Entrar / trocar senha ---------- */
+tela.entrar = async () => {
+  quadro({titulo:"Entrar", inicio:false, html:`
+    <div class="card">
+      <div class="small">Mesmo login da Coleta de dados. Entre com o seu e-mail corporativo.</div>
+      <label>E-mail</label><input type="email" id="email" autocomplete="username" placeholder="nome@oceanpact.com">
+      <label>Senha</label><input type="password" id="senha" autocomplete="current-password">
+      <div id="msg"></div>
+    </div>
+    <button class="btn pri" id="go">Entrar</button>`});
+  const go = async () => {
+    $("#go").disabled = true; $("#msg").innerHTML = "";
+    try{ U = await api.entrar($("#email").value, $("#senha").value); ir(U.precisaTrocar ? "trocarSenha" : "inicio"); }
+    catch(e){ $("#msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+    finally{ if($("#go")) $("#go").disabled = false; }
+  };
+  $("#go").onclick = go;
+  ["#email","#senha"].forEach(s => $(s).onkeydown = e => { if(e.key=="Enter") go(); });
+  $("#email").focus();
+};
+tela.trocarSenha = async () => {
+  quadro({titulo:"Criar sua senha", inicio:false, html:`
+    <div class="card">
+      <div class="small">Primeiro acesso de <b>${esc(U.email)}</b>. Crie uma senha só sua, com pelo menos 8 caracteres.</div>
+      <label>Nova senha</label><input type="password" id="s1" autocomplete="new-password">
+      <label>Repita a nova senha</label><input type="password" id="s2" autocomplete="new-password">
+      <div id="msg"></div>
+    </div>
+    <button class="btn pri" id="go">Salvar senha e continuar</button>
+    <button class="btn sec" id="sair">Sair</button>`});
+  $("#go").onclick = async () => {
+    if($("#s1").value != $("#s2").value){ $("#msg").innerHTML = `<div class="msg err">As duas senhas não conferem.</div>`; return; }
+    try{ U = await ocupado(() => api.trocarSenha($("#s1").value)); toast("Senha criada."); ir("inicio"); }
+    catch(e){ $("#msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  };
+  $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
+  $("#s1").focus();
+};
+
+/* ---------- Início ---------- */
+tela.inicio = async () => {
+  S = {};
+  const nFila = U.aprovador ? (await api.fila()).length : 0;
+  quadro({titulo:"OpenBox avulso", inicio:false, html:`
+    <div class="card"><div class="small">Material sem identificação de OpenBox: digite o código da etiqueta (CBO/SAP ou M) e registre fabricante original, PN e fotos.</div>
+      ${U.aprovador ? `<div class="kv" style="margin-top:8px"><span>Aguardando aprovação</span><b>${nFila}</b></div>` : ""}</div>
+    <button class="btn pri" data-ir="novo">Novo registro</button>
+    <button class="btn sec" data-ir="meus">Meus registros</button>
+    ${U.aprovador ? `<button class="btn sec" data-ir="aprovacao">Aprovação</button>` : ""}
+    <div class="card"><div class="small">Logado como <b>${esc(U.email)}</b>${U.aprovador ? " · aprovador" : ""}</div>
+      <a class="btn sec" href="./" style="margin:10px 0 0;text-align:center;text-decoration:none;display:block">Ir para a Coleta de dados (cubagem)</a>
+      <button class="btn sec" id="sair" style="margin:10px 0 0">Sair</button></div>`});
+  $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
+};
+
+/* ---------- Novo: digitar o código da etiqueta ---------- */
+tela.novo = async () => {
+  quadro({titulo:"Novo registro", voltar:"inicio", html:`
+    <div class="card">
+      <label style="margin-top:0">Código da etiqueta (digite)</label>
+      <input type="text" id="cod" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex.: 9000000065 ou 2000-000082">
+      <div class="hint">Hífen e espaço são ignorados: 2000-000082 e 2000000082 são o mesmo código.</div>
+    </div>
+    <button class="btn pri" id="go">Consultar</button>`});
+  const go = () => { const d = $("#cod").value.trim(), c = normEtq(d); if(c) ir("situacao", c, d); else $("#cod").focus(); };
+  $("#go").onclick = go;
+  $("#cod").onkeydown = e => { if(e.key=="Enter"){ e.preventDefault(); go(); } };
+  $("#cod").focus();
+};
+
+/* ---------- Situação do código ---------- */
+tela.situacao = async (cod, digitado) => {
+  const [r, res] = await Promise.all([api.registro(cod), api.resolver([cod])]);
+  const dp = res[cod];
+  if(r && r.registrado_por == U.email && ["EM_COLETA","DEVOLVIDO"].includes(r.status)){ S = {id:r.id, de:"novo"}; return ir("registro"); }
+  let html = `<div class="card"><div class="kv"><span>Código da etiqueta</span><b>${esc(cod)}</b></div></div>` + cardDepara(cod, dp);
+  if(!r){
+    html += `<button class="btn pri" id="iniciar">Iniciar registro</button>`;
+  } else if(["EM_COLETA","DEVOLVIDO"].includes(r.status)){
+    html += `<div class="card"><div class="msg err" style="margin:0">Em registro por <b>${esc(r.registrado_por)}</b> desde ${dataHora(r.registrado_em)}.</div></div>
+      <button class="btn sec" data-ir="novo">Digitar outro</button>`;
+  } else {
+    const fs = await api.fotos(r.id);
+    html += `<div class="card">
+        <div class="kv"><span>Fabricante</span><b>${esc(r.fabricante)}</b></div>
+        <div class="kv"><span>PN do fabricante</span><b>${esc(r.pn_oem)}</b></div>
+        <div class="kv"><span>Registrado por</span><b>${esc(r.registrado_por)}<br><span class="small">${dataHora(r.enviado_em)}</span></b></div>
+        <div class="kv"><span>Situação</span><b><span class="tag ${corStatus(r.status)}">${r.status}</span></b></div>
+      </div>
+      <div class="fotos" style="margin-bottom:12px">${fs.map(f => fotoTile(f, false)).join("")}</div>
+      <div class="msg info">Este código já tem OpenBox registrado. Se estiver diferente, avise o aprovador.</div>
+      <button class="btn ok" data-ir="novo">Digitar outro</button>`;
+  }
+  quadro({titulo:esc(cod), voltar:"novo", html});
+  if($("#iniciar")) $("#iniciar").onclick = async () => {
+    try{ const n = await ocupado(() => api.iniciar(cod, digitado || cod)); S = {id:n.id, de:"novo"}; ir("registro"); }
+    catch(e){ toast(e.message, "err"); ir("situacao", cod, digitado); }
+  };
+};
+
+/* ---------- Registro: fabricante, PN e fotos ---------- */
+tela.registro = async () => {
+  const r = await api.porId(S.id);
+  if(!r) return ir(S.de || "inicio");
+  const dp = (await api.resolver([r.cod_etiqueta]))[r.cod_etiqueta];
+  quadro({titulo:esc(r.cod_etiqueta), voltar:S.de || "inicio", html:`
+    ${r.status=="DEVOLVIDO" ? `<div class="msg warn" style="margin:0 0 12px">Devolvido: ${esc(r.motivo_devolucao)}</div>` : ""}
+    ${cardDepara(r.cod_etiqueta, dp)}
+    <div class="card"><h3>Fabricante original</h3>
+      <label style="margin-top:0">Fabricante</label><input type="text" id="fab" autocomplete="off" placeholder="Como está na peça" value="${esc(r.fabricante || "")}">
+      <label>PN do fabricante</label><input type="text" id="pno" autocomplete="off" placeholder="Como está na peça" value="${esc(r.pn_oem || "")}">
+    </div>
+    <div class="card">
+      <h3>Fotos <span class="small" id="nf"></span></h3>
+      <div class="row"><button class="btn pri" id="cam" style="margin:0">Tirar foto</button><button class="btn sec" id="gal" style="margin:0">Da galeria</button></div>
+      <div class="fotos" id="grade"></div>
+      <div class="hint">Mínimo de 1 foto. Mostre a etiqueta e a marcação do fabricante.</div>
+    </div>
+    <div id="mo"></div>
+    <button class="btn ok" id="env" disabled>Enviar para aprovação</button>
+    <button class="btn sec" id="rasc">Salvar e continuar depois</button>
+    ${r.status=="EM_COLETA" ? `<div id="exclbox"><button class="btn perigo" data-x="pre">Excluir este registro</button></div>` : ""}`});
+  let nF = 0;
+  const dados = () => ({fabricante: normTxt($("#fab").value) || null, pn_oem: normTxt($("#pno").value) || null});
+  const validar = () => { const d = dados(); $("#env").disabled = !(d.fabricante && d.pn_oem && nF >= 1); };
+  $("#fab").oninput = $("#pno").oninput = validar;
+  const desenhar = async () => {
+    const l = await api.fotos(r.id); nF = l.length;
+    $("#nf").innerHTML = nF >= 1 ? `<span class="tag t-ok">${nF} gravada(s)</span>` : `<span class="tag t-err">0 de 1</span>`;
+    $("#grade").innerHTML = l.map(f => fotoTile(f, true)).join(""); validar();
+  };
+  $("#grade").onclick = async e => {
+    const b = e.target.closest(".x"); if(!b) return;
+    if(!armarRemocao(b)) return;
+    try{ await ocupado(() => api.apagarFoto(b.dataset.id)); await desenhar(); } catch(er){ toast(er.message, "err"); }
+  };
+  const receber = async arqs => {
+    for(const a of arqs){ try{ const blob = await reduzirFoto(a); await ocupado(() => api.enviarFoto(r.id, blob)); } catch(er){ toast(er.message, "err"); } }
+    await desenhar();
+  };
+  const abrir = id => { const i = $(id); i.value = ""; i.onchange = () => receber([...i.files]); i.click(); };
+  $("#cam").onclick = () => abrir("#inCamera"); $("#gal").onclick = () => abrir("#inGaleria");
+  $("#rasc").onclick = async () => {
+    try{ await ocupado(() => api.salvar(r.id, dados())); toast("Salvo. Continue em Meus registros."); ir("inicio"); }
+    catch(er){ $("#mo").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
+  };
+  $("#env").onclick = async () => {
+    try{ await ocupado(() => api.salvar(r.id, {...dados(), status:"ENVIADO"}), "Enviando…");
+      S = {msg:"OpenBox de " + r.cod_etiqueta + " enviado para aprovação."}; ir("enviado"); }
+    catch(er){ $("#mo").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
+  };
+  ligarExclusao(r.id, r.cod_etiqueta, $("#exclbox"), () => ir(S.de || "inicio"));
+  await desenhar();
+};
+
+/* Excluir registro em aberto: dois passos */
+function ligarExclusao(id, cod, box, depois){
+  if(!box) return;
+  const original = box.innerHTML;
+  box.onclick = async e => {
+    const b = e.target.closest("button[data-x]"); if(!b) return;
+    if(b.dataset.x == "cancelar"){ box.innerHTML = original; return; }
+    if(b.dataset.x == "pre"){
+      box.innerHTML = `<div class="msg warn" style="margin:10px 0 8px">Excluir o registro de <b>${esc(cod)}</b>? Fabricante, PN e fotos serão apagados.</div>
+        <div class="row"><button class="btn perigo" data-x="ok" style="margin:0">Confirmar exclusão</button><button class="btn sec" data-x="cancelar" style="margin:0">Cancelar</button></div>`;
+      return;
+    }
+    try{ await ocupado(() => api.excluir(id), "Excluindo…"); toast("Registro de " + cod + " excluído."); depois(); }
+    catch(er){ toast(er.message, "err"); }
+  };
+}
+
+tela.enviado = async () => {
+  const msg = S.msg; S = {};
+  quadro({titulo:"Pronto", inicio:false, html:`
+    <div class="ok-grande">✔</div>
+    <p class="centro" style="font-size:17px">${esc(msg)}</p>
+    <button class="btn pri" data-ir="novo">Novo registro</button>
+    <button class="btn sec" data-ir="inicio">Página inicial</button>`});
+};
+
+/* ---------- Meus registros ---------- */
+tela.meus = async () => {
+  const ls = await api.meus();
+  const aberto = r => ["EM_COLETA","DEVOLVIDO"].includes(r.status);
+  quadro({titulo:"Meus registros", voltar:"inicio", html: ls.length ? `<div class="lista">${ls.map(r => `
+    <div class="it ${aberto(r) ? "acao" : ""}">
+      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${corStatus(r.status)}">${r.status}</span></div>
+      <div class="small">${esc([r.fabricante, r.pn_oem].filter(Boolean).join(" · ") || "Sem fabricante ainda")} · ${r.qtd_fotos} foto(s)</div>
+      <div class="small">${r.enviado_em ? "Enviado em " + dataHora(r.enviado_em) : "Em aberto desde " + dataHora(r.registrado_em)}</div>
+      ${r.status=="DEVOLVIDO" ? `<div class="msg warn">Motivo: ${esc(r.motivo_devolucao)}</div>` : ""}
+      ${aberto(r) ? `<button class="btn pri" data-id="${r.id}" style="margin:10px 0 0">${r.status=="DEVOLVIDO" ? "Corrigir ›" : "Continuar ›"}</button>` : ""}
+      ${r.status=="EM_COLETA" ? `<div class="exclbox" data-id="${r.id}" data-cod="${esc(r.cod_etiqueta)}"><button class="btn perigo" data-x="pre" style="margin:8px 0 0">Excluir</button></div>` : ""}
+    </div>`).join("")}</div>` : `<div class="card small">Você ainda não tem registros.</div>`});
+  document.querySelectorAll("button[data-id]").forEach(b => b.onclick = () => { S = {id:+b.dataset.id, de:"meus"}; ir("registro"); });
+  document.querySelectorAll(".exclbox[data-id]").forEach(box => ligarExclusao(+box.dataset.id, box.dataset.cod, box, () => tela.meus()));
+};
+
+/* ---------- Aprovação ---------- */
+let fluigExportados = [];
+tela.aprovacao = async () => {
+  if(!U.aprovador) return ir("inicio");
+  const [fila, aprov, info] = await Promise.all([api.fila(), api.aprovados(), api.infoDepara()]);
+  const res = await api.resolver(fila.concat(aprov).map(r => r.cod_etiqueta));
+  const blocos = [];
+  for(const r of fila){
+    const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta];
+    blocos.push(`<div class="it" data-id="${r.id}">
+      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${dp.length == 1 ? "t-ok" : "t-warn"}">${dp.length == 1 ? esc(dp[0].cod_m) : situacaoDepara(dp)}</span></div>
+      <div class="small">${dp.map(x => esc(x.cod_m) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Sem De x Para: vai para o saneamento do cadastro"}</div>
+      <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}</div>
+      <div class="small">${esc(r.registrado_por)} · ${dataHora(r.enviado_em)}${r.cod_digitado != r.cod_etiqueta ? " · digitado: " + esc(r.cod_digitado) : ""}</div>
+      <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
+      <div class="acoes" style="margin-top:10px">${ACOES}</div>
+    </div>`);
+  }
+  const paraFluig = aprov.filter(r => res[r.cod_etiqueta].length == 1);
+  const paraCadastro = aprov.filter(r => res[r.cod_etiqueta].length != 1);
+  quadro({titulo:"Aprovação", voltar:"inicio", html:`
+    <h3>Aguardando aprovação (${fila.length})</h3>
+    <div class="lista" id="fila">${blocos.join("") || '<div class="card small">Nada aguardando.</div>'}</div>
+    <h3>Aprovados</h3>
+    <div class="card">
+      <div class="kv"><span>Prontos para o Fluig (1 código M)</span><b>${paraFluig.length}</b></div>
+      <div class="kv"><span>Para o saneamento do cadastro (sem De x Para ou com vários M)</span><b>${paraCadastro.length}</b></div>
+      <button class="btn pri" id="fluig" ${paraFluig.length ? "" : "disabled"}>Baixar CARGA OPENBOX (${paraFluig.length})</button>
+      <div id="fluigbox"></div>
+      <button class="btn sec" id="saneam" ${paraCadastro.length ? "" : "disabled"}>Baixar lista para o cadastro (${paraCadastro.length})</button>
+      <div class="hint">A lista do cadastro não é marcada: quando o De x Para for corrigido e a planilha carregada de novo, o item passa sozinho para "Prontos para o Fluig".</div>
+    </div>
+    <h3>Base De x Para</h3>
+    <div class="card">
+      <div class="kv"><span>Pares CBO x M carregados</span><b>${fmt(info.total)}</b></div>
+      <div class="kv"><span>Última carga</span><b>${info.em ? dataHora(info.em) : "nunca"}</b></div>
+      <button class="btn sec" id="dp">Atualizar De x Para (.xlsx)</button>
+      <div id="dpmsg"></div>
+      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código OCP = Visível. A carga substitui a anterior.</div>
+    </div>`});
+
+  $("#fila").onclick = async e => {
+    const b = e.target.closest("button[data-a]"); if(!b) return;
+    const it = b.closest(".it"), ac = it.querySelector(".acoes"), id = +it.dataset.id, a = b.dataset.a;
+    if(a == "cancelar"){ ac.innerHTML = ACOES; return; }
+    if(a == "pre-aprovar"){ ac.innerHTML = `<div class="msg info" style="margin:0 0 8px">Aprovar o OpenBox deste código?</div>
+      <div class="row"><button class="btn ok" data-a="aprovar" style="margin:0">Confirmar aprovação</button><button class="btn sec" data-a="cancelar" style="margin:0">Cancelar</button></div>`; return; }
+    if(a == "pre-devolver"){ ac.innerHTML = `<label style="margin-top:0">Motivo da devolução</label><textarea class="motivo" placeholder="ex.: foto não mostra a etiqueta do fabricante"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn perigo" data-a="devolver" style="margin:0">Devolver</button><button class="btn sec" data-a="cancelar" style="margin:0">Cancelar</button></div>`;
+      ac.querySelector(".motivo").focus(); return; }
+    try{
+      if(a == "aprovar") await ocupado(() => api.decidir(id, "APROVADO"));
+      if(a == "devolver"){
+        const mot = ac.querySelector(".motivo").value.trim();
+        if(!mot){ toast("Escreva o motivo da devolução.", "warn"); return; }
+        await ocupado(() => api.decidir(id, "DEVOLVIDO", mot));
+      }
+      toast(a == "aprovar" ? "Aprovado." : "Devolvido."); tela.aprovacao();
+    }catch(er){ toast(er.message, "err"); }
+  };
+
+  $("#fluig").onclick = () => {
+    const hoje = new Date(), dd = String(hoje.getDate()).padStart(2,"0") + "." + String(hoje.getMonth()+1).padStart(2,"0");
+    fluigExportados = paraFluig.map(r => ({id:r.id, cod_m:res[r.cod_etiqueta][0].cod_m}));
+    baixarCsv(`CARGA OPENBOX AVULSO ${dd}.csv`, [LAYOUT_OB].concat(paraFluig.map(r =>
+      [res[r.cod_etiqueta][0].cod_m, "", "", "OB", "", "", "", r.fabricante, "", r.pn_oem, "", "", "", ""])));
+    $("#fluigbox").innerHTML = `<div class="msg info" style="margin:10px 0 0">Depois de lançar no Fluig, marque como enviadas para não saírem de novo.</div>
+      <button class="btn ok" id="marcar">Marcar ${fluigExportados.length} como enviada(s)</button>`;
+    $("#marcar").onclick = async () => {
+      try{ await ocupado(() => api.marcarFluig(fluigExportados)); toast(fluigExportados.length + " marcada(s)."); fluigExportados = []; tela.aprovacao(); }
+      catch(er){ toast(er.message, "err"); }
+    };
+  };
+  $("#saneam").onclick = () => {
+    const hoje = new Date().toISOString().slice(0,10);
+    baixarCsv(`OPENBOX SANEAMENTO CADASTRO ${hoje}.csv`, [["CODIGO ETIQUETA","CODIGO DIGITADO","SITUACAO DE-PARA","CODIGOS M CANDIDATOS","FABRICANTE","PN FABRICANTE","REGISTRADO POR","APROVADO EM"]]
+      .concat(paraCadastro.map(r => [r.cod_etiqueta, r.cod_digitado, situacaoDepara(res[r.cod_etiqueta]), res[r.cod_etiqueta].map(x => x.cod_m).join(" / "),
+        r.fabricante, r.pn_oem, r.registrado_por, dataHora(r.decidido_em)])));
+  };
+  $("#dp").onclick = () => { const i = $("#inDepara"); i.value = ""; i.click(); };
+  $("#inDepara").onchange = async () => {
+    const f = $("#inDepara").files[0]; if(!f) return;
+    const msg = t => $("#dpmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`;
+    try{
+      const r = await lerDeparaXlsx(f, msg);
+      if(!r.pares.length) throw new ErroRegra("Nenhuma linha Visível com código CBO e código M válidos.");
+      $("#carregando").textContent = "Gravando De x Para…"; $("#carregando").style.display = "flex";
+      try{ await api.gravarDepara(r.pares, t => $("#carregando").textContent = t); } finally { $("#carregando").style.display = "none"; }
+      toast(`De x Para atualizado: ${fmt(r.pares.length)} pares (de ${fmt(r.visiveis)} linhas Visível em ${fmt(r.linhas)}). Rejeitadas: ${r.rejeitadas.semCodigo} sem código CBO, ${r.rejeitadas.mInvalido} com código M inválido.`);
+      tela.aprovacao();
+    }catch(er){ $("#dpmsg").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
+  };
+};
+const ACOES = `<div class="row"><button class="btn ok" data-a="pre-aprovar" style="margin:0">Aprovar</button><button class="btn perigo" data-a="pre-devolver" style="margin:0">Devolver</button></div>`;
+
+/* ---------- partida ---------- */
+(async () => {
+  try{ U = await api.sessao(); }
+  catch(e){ console.error(e); U = null; toast(e.message || "Erro ao abrir a sessão.", "err"); }
+  ir(!U ? "entrar" : U.precisaTrocar ? "trocarSenha" : "inicio");
+})();
+</script>
+</body>
+</html>
