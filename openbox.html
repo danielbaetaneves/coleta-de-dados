@@ -267,6 +267,22 @@ const api = (() => {
       }
       return res;
     },
+    /* Mesmo material (código M) já registrado por outro código: o próprio M ou um CBO que aponta só para ele */
+    async outroDoMesmoMaterial(cod, lista){
+      const m = ehCodM(cod) ? (lista.length ? cod : null) : (lista.length == 1 ? lista[0].cod_m : null);
+      if(!m) return null;
+      const cbos = ok(await cli().from("depara").select("cbo_norm").eq("cod_m", m)).map(x => x.cbo_norm);
+      const cands = [...new Set([m, ...cbos])].filter(c => c != cod);
+      for(let i = 0; i < cands.length; i += 200){
+        const regs = ok(await cli().from("ob_avulso").select("cod_etiqueta,status,registrado_por").in("cod_etiqueta", cands.slice(i, i+200)));
+        for(const g of regs){
+          if(g.cod_etiqueta == m) return {...g, cod_m:m};
+          const l = (await this.resolver([g.cod_etiqueta]))[g.cod_etiqueta];   // CBO conta só se apontar exclusivamente para este M
+          if(l.length == 1) return {...g, cod_m:m};
+        }
+      }
+      return null;
+    },
     async infoDepara(){
       const r = await cli().from("depara").select("cbo_norm", {count:"exact", head:true});
       const u = ok(await cli().from("depara").select("carregado_em").order("carregado_em", {ascending:false}).limit(1));
@@ -488,14 +504,24 @@ async function ir(nome, ...args){
 document.addEventListener("click", e => { const b = e.target.closest("[data-ir]"); if(b){ e.preventDefault(); ir(b.dataset.ir); } });
 const corStatus = s => ({EM_COLETA:"t-warn", DEVOLVIDO:"t-err", ENVIADO:"t-info", APROVADO:"t-ok"}[s] || "t-info");
 
-/* Situação do De x Para para um código de etiqueta */
-function cardDepara(cod, lista){
-  if(!lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Sem De x Para para ${esc(cod)}.</b> Registre normalmente: o aprovador encaminha ao time de cadastro para o saneamento.</div>`;
-  if(lista[0].proprio) return `<div class="card prod"><div class="small">Código M (cadastro OCP)</div><b>${esc(lista[0].descricao || "")}</b></div>`;
-  const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
-  return `<div class="card prod"><div class="small">${lista.length == 1 ? "De x Para encontrado" : `De x Para com ${lista.length} códigos M: o aprovador encaminha ao cadastro`}</div>${itens}</div>`;
+/* Classificação do código digitado. Dois processos no mesmo app:
+   - CÓDIGO M: OpenBox de um cadastro OCP; vale se o código existe no OCP_CAD_PRODUTO.
+   - CÓDIGO CBO: etiqueta CBO/SAP; vale se o De x Para aponta para exatamente 1 código M. */
+function classificar(cod, lista){
+  if(ehCodM(cod)) return lista.length ? {tipo:"CÓDIGO M", situacao:"CADASTRO OCP", ok:true}
+                                      : {tipo:"CÓDIGO M", situacao:"CÓDIGO M NÃO ENCONTRADO NO CADASTRO", ok:false};
+  if(!lista.length) return {tipo:"CÓDIGO CBO", situacao:"SEM DE-PARA", ok:false};
+  if(lista.length > 1) return {tipo:"CÓDIGO CBO", situacao:"DE-PARA COM " + lista.length + " CÓDIGOS M", ok:false};
+  return {tipo:"CÓDIGO CBO", situacao:"DE-PARA OK", ok:true};
 }
-const situacaoDepara = l => !l.length ? "SEM DE-PARA" : l.length > 1 ? "DE-PARA COM " + l.length + " CÓDIGOS M" : "OK";
+function cardDepara(cod, lista){
+  if(ehCodM(cod) && !lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código M ${esc(cod)} não encontrado no cadastro OCP.</b> Confira o código. Se estiver certo, registre: o aprovador encaminha ao time de cadastro.</div>`;
+  if(!lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código CBO sem De x Para: ${esc(cod)}.</b> Registre normalmente: o aprovador encaminha ao time de cadastro para o saneamento.</div>`;
+  if(lista[0].proprio) return `<div class="card prod"><div class="small">Código M · cadastro OCP</div><b>${esc(lista[0].descricao || "")}</b></div>`;
+  const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
+  return `<div class="card prod"><div class="small">${lista.length == 1 ? "Código CBO · De x Para encontrado" : `Código CBO · De x Para com ${lista.length} códigos M: o aprovador encaminha ao cadastro`}</div>${itens}</div>`;
+}
+
 
 /* ---------- Entrar / trocar senha ---------- */
 tela.entrar = async () => {
@@ -556,7 +582,7 @@ tela.novo = async () => {
   quadro({titulo:"Novo registro", voltar:"inicio", html:`
     <div class="card">
       <label style="margin-top:0">Código da etiqueta (digite)</label>
-      <input type="text" id="cod" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex.: 9000000065 ou 2000-000082">
+      <input type="text" id="cod" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ex.: M000806233, 9000000065 ou 2000-000082">
       <div class="hint">Hífen e espaço são ignorados: 2000-000082 e 2000000082 são o mesmo código.</div>
     </div>
     <button class="btn pri" id="go">Consultar</button>`});
@@ -572,7 +598,11 @@ tela.situacao = async (cod, digitado) => {
   const dp = res[cod];
   if(r && r.registrado_por == U.email && ["EM_COLETA","DEVOLVIDO"].includes(r.status)){ S = {id:r.id, de:"novo"}; return ir("registro"); }
   let html = `<div class="card"><div class="kv"><span>Código da etiqueta</span><b>${esc(cod)}</b></div></div>` + cardDepara(cod, dp);
-  if(!r){
+  const outro = !r ? await api.outroDoMesmoMaterial(cod, dp) : null;
+  if(outro){
+    html += `<div class="card"><div class="msg err" style="margin:0">O material <b>${esc(outro.cod_m)}</b> já tem OpenBox registrado pelo código <b>${esc(outro.cod_etiqueta)}</b> (${esc(outro.status)}, ${esc(outro.registrado_por)}). Não registre de novo; se a informação estiver diferente, avise o aprovador.</div></div>
+      <button class="btn sec" data-ir="novo">Digitar outro</button>`;
+  } else if(!r){
     html += `<button class="btn pri" id="iniciar">Iniciar registro</button>`;
   } else if(["EM_COLETA","DEVOLVIDO"].includes(r.status)){
     html += `<div class="card"><div class="msg err" style="margin:0">Em registro por <b>${esc(r.registrado_por)}</b> desde ${dataHora(r.registrado_em)}.</div></div>
@@ -702,25 +732,34 @@ tela.aprovacao = async () => {
   const res = await api.resolver(fila.concat(aprov).map(r => r.cod_etiqueta));
   const blocos = [];
   for(const r of fila){
-    const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta];
+    const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta], cl = classificar(r.cod_etiqueta, dp);
     blocos.push(`<div class="it" data-id="${r.id}">
-      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${dp.length == 1 ? "t-ok" : "t-warn"}">${dp.length == 1 ? esc(dp[0].cod_m) : situacaoDepara(dp)}</span></div>
-      <div class="small">${dp.map(x => esc(x.cod_m) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Sem De x Para: vai para o saneamento do cadastro"}</div>
+      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${cl.ok ? "t-ok" : "t-warn"}">${cl.ok ? esc(dp[0].cod_m) : cl.situacao}</span></div>
+      <div class="small"><b>${cl.tipo}</b> · ${cl.situacao}</div>
+      <div class="small">${dp.map(x => esc(x.cod_m) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Vai para o saneamento do cadastro"}</div>
       <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}</div>
       <div class="small">${esc(r.registrado_por)} · ${dataHora(r.enviado_em)}${r.cod_digitado != r.cod_etiqueta ? " · digitado: " + esc(r.cod_digitado) : ""}</div>
       <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
       <div class="acoes" style="margin-top:10px">${ACOES}</div>
     </div>`);
   }
-  const paraFluig = aprov.filter(r => res[r.cod_etiqueta].length == 1);
-  const paraCadastro = aprov.filter(r => res[r.cod_etiqueta].length != 1);
+  const cls = {}; aprov.forEach(r => cls[r.cod_etiqueta] = classificar(r.cod_etiqueta, res[r.cod_etiqueta]));
+  const vistos = new Set(), paraFluig = [], paraCadastro = [];
+  for(const r of aprov){
+    const c = cls[r.cod_etiqueta];
+    if(c.ok && vistos.has(res[r.cod_etiqueta][0].cod_m)) c.situacao = "CÓDIGO M REPETIDO EM OUTRO REGISTRO", c.ok = false;
+    if(c.ok){ vistos.add(res[r.cod_etiqueta][0].cod_m); paraFluig.push(r); } else paraCadastro.push(r);
+  }
+  const nM = paraFluig.filter(r => cls[r.cod_etiqueta].tipo == "CÓDIGO M").length;
   quadro({titulo:"Aprovação", voltar:"inicio", html:`
     <h3>Aguardando aprovação (${fila.length})</h3>
     <div class="lista" id="fila">${blocos.join("") || '<div class="card small">Nada aguardando.</div>'}</div>
     <h3>Aprovados</h3>
     <div class="card">
-      <div class="kv"><span>Prontos para o Fluig (1 código M)</span><b>${paraFluig.length}</b></div>
-      <div class="kv"><span>Para o saneamento do cadastro (sem De x Para ou com vários M)</span><b>${paraCadastro.length}</b></div>
+      <div class="kv"><span>Prontos para o Fluig</span><b>${paraFluig.length}</b></div>
+      <div class="kv"><span>· por código M (cadastro OCP)</span><b>${nM}</b></div>
+      <div class="kv"><span>· por código CBO (De x Para com 1 M)</span><b>${paraFluig.length - nM}</b></div>
+      <div class="kv"><span>Para o saneamento do cadastro (sem De x Para, vários M ou código M não encontrado)</span><b>${paraCadastro.length}</b></div>
       <button class="btn pri" id="fluig" ${paraFluig.length ? "" : "disabled"}>Baixar CARGA OPENBOX (${paraFluig.length})</button>
       <div id="fluigbox"></div>
       <button class="btn sec" id="saneam" ${paraCadastro.length ? "" : "disabled"}>Baixar lista para o cadastro (${paraCadastro.length})</button>
@@ -776,8 +815,8 @@ tela.aprovacao = async () => {
   };
   $("#saneam").onclick = () => {
     const hoje = new Date().toISOString().slice(0,10);
-    baixarCsv(`OPENBOX SANEAMENTO CADASTRO ${hoje}.csv`, [["CODIGO ETIQUETA","CODIGO DIGITADO","SITUACAO DE-PARA","CODIGOS M CANDIDATOS","FABRICANTE","PN FABRICANTE","REGISTRADO POR","APROVADO EM"]]
-      .concat(paraCadastro.map(r => [r.cod_etiqueta, r.cod_digitado, situacaoDepara(res[r.cod_etiqueta]), res[r.cod_etiqueta].map(x => x.cod_m).join(" / "),
+    baixarCsv(`OPENBOX SANEAMENTO CADASTRO ${hoje}.csv`, [["CODIGO ETIQUETA","CODIGO DIGITADO","TIPO CODIGO","SITUACAO","CODIGOS M CANDIDATOS","FABRICANTE","PN FABRICANTE","REGISTRADO POR","APROVADO EM"]]
+      .concat(paraCadastro.map(r => [r.cod_etiqueta, r.cod_digitado, cls[r.cod_etiqueta].tipo, cls[r.cod_etiqueta].situacao, res[r.cod_etiqueta].map(x => x.cod_m).join(" / "),
         r.fabricante, r.pn_oem, r.registrado_por, dataHora(r.decidido_em)])));
   };
   $("#arq").onclick = async () => {
