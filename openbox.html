@@ -274,22 +274,20 @@ const api = (() => {
       }
       return res;
     },
-    /* Algum código M deste registro já tem OB por outro código (o próprio M ou um CBO cujo De x Para chega nele) */
-    async outroDoMesmoMaterial(cod, lista){
-      const ms = lista.map(x => x.cod_m);
-      if(!ms.length) return null;
-      const cbos = ok(await cli().from("depara").select("cbo_norm").in("cod_m", ms)).map(x => x.cbo_norm);
-      const cands = [...new Set([...ms, ...cbos])].filter(c => c != cod);
-      for(let i = 0; i < cands.length; i += 200){
-        const regs = ok(await cli().from("ob_avulso").select("cod_etiqueta,status,registrado_por").in("cod_etiqueta", cands.slice(i, i+200)));
-        for(const g of regs){
-          if(ms.includes(g.cod_etiqueta)) return {...g, cod_m:g.cod_etiqueta};
-          const l = (await this.resolver([g.cod_etiqueta]))[g.cod_etiqueta];   // conta pelo De x Para que vale hoje para aquele CBO
-          const m = l.map(x => x.cod_m).find(x => ms.includes(x));
-          if(m) return {...g, cod_m:m};
-        }
-      }
-      return null;
+    /* Todos os OB do mesmo material: os do próprio código e os de outros códigos que chegam nos mesmos M
+       (o próprio M ou um CBO cujo De x Para vale hoje para ele). res = {código: lista do resolver}.
+       Desde 08/12 um código pode ter vários OB (fabricante ou PN diferentes). */
+    async relacionados(res){
+      const cods = Object.keys(res), ms = [...new Set(Object.values(res).flat().map(x => x.cod_m))];
+      const cands = new Set(cods.concat(ms));
+      for(let i = 0; i < ms.length; i += 200)
+        ok(await cli().from("depara").select("cbo_norm").in("cod_m", ms.slice(i, i+200))).forEach(x => cands.add(x.cbo_norm));
+      const lc = [...cands], regs = [];
+      for(let i = 0; i < lc.length; i += 200)
+        regs.push(...ok(await cli().from("ob_avulso").select("id,cod_etiqueta,fabricante,pn_oem,status,registrado_por,registrado_em,enviado_em")
+          .in("cod_etiqueta", lc.slice(i, i+200)).order("registrado_em")));
+      const rc = regs.length ? await this.resolver(regs.map(g => g.cod_etiqueta)) : {};
+      return regs.map(g => ({...g, ms: (rc[g.cod_etiqueta] || []).map(x => x.cod_m)}));
     },
     async infoProdutos(){
       const r = await cli().from("produto").select("codigo", {count:"exact", head:true});
@@ -311,18 +309,12 @@ const api = (() => {
     },
 
     /* registros */
-    async registro(cod){ return ok(await cli().from("ob_avulso").select("*").eq("cod_etiqueta", cod).maybeSingle()); },
+    async registros(cod){ return ok(await cli().from("ob_avulso").select("*").eq("cod_etiqueta", cod).order("registrado_em")); },
     async porId(id){ return ok(await cli().from("ob_avulso").select("*").eq("id", id).maybeSingle()); },
-    async iniciar(cod, digitado){
-      try{ return ok(await cli().from("ob_avulso").insert({cod_etiqueta:cod, cod_digitado:digitado}).select("*").single()); }
-      catch(e){
-        const r = await this.registro(cod);
-        if(r) throw new ErroRegra("Este código acabou de ser iniciado por " + r.registrado_por + ".");
-        throw e;
-      }
-    },
+    async iniciar(cod, digitado){ return ok(await cli().from("ob_avulso").insert({cod_etiqueta:cod, cod_digitado:digitado}).select("*").single()); },
     async salvar(id, v){
-      const d = ok(await cli().from("ob_avulso").update(v).eq("id", id).select("id"));
+      const d = ok(await cli().from("ob_avulso").update(v).eq("id", id).select("id"),
+        {dup:"Este código já tem um OB com este fabricante e este PN. Se for o mesmo OB, exclua este registro; se não, corrija o fabricante ou o PN."});
       if(!d.length) throw new ErroRegra("Este registro não está aberto para você.");
     },
     async excluir(id){
@@ -463,8 +455,8 @@ async function arquivarFotosOb(progresso){
   let ok = 0, falhas = 0;
   for(const [i, f] of lista.entries()){
     const cod = f.ob_avulso.cod_etiqueta;
-    ordem[cod] = (ordem[cod] || 0) + 1;
-    const nome = `${cod}_OB_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[cod]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
+    ordem[f.ob_id] = (ordem[f.ob_id] || 0) + 1;   // código com vários OB: o número do OB separa as fotos de cada um
+    const nome = `${cod}_OB${f.ob_id}_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[f.ob_id]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
     const agora = new Date().toLocaleString("pt-BR");
     progresso(`Arquivando ${i+1} de ${lista.length}: ${cod}`);
     try{
@@ -539,6 +531,20 @@ function cardDepara(cod, lista){
   const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}${visTag(x)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
   return `<div class="card prod"><div class="small">${lista.length == 1 ? "Código CBO · De x Para encontrado" : `Código CBO · De x Para com ${lista.length} códigos M: o OB vai para todos`}</div>${itens}</div>`;
 }
+/* OB do mesmo material (mesmo código ou mesmo código M), tirando o próprio registro */
+const doMaterial = (rel, cod, lista, semId) => { const ms = lista.map(x => x.cod_m);
+  return rel.filter(g => g.id != semId && (g.cod_etiqueta == cod || g.ms.some(m => ms.includes(m)))); };
+const mesmoOb = (a, b) => !!(a.fabricante && a.pn_oem && a.fabricante == b.fabricante && a.pn_oem == b.pn_oem);
+const obTxt = (g, cod) => (g.cod_etiqueta != cod ? "código " + esc(g.cod_etiqueta) + ": " : "")
+  + (g.fabricante || g.pn_oem ? esc(g.fabricante || "sem fabricante") + " · PN " + esc(g.pn_oem || "sem PN") : "em preenchimento");
+function cardOutros(outros, cod, fotos){
+  if(!outros.length) return "";
+  const l = outros.map(g => `<div class="kv"><span>${obTxt(g, cod)}<br><span class="small">${esc(g.registrado_por)} · ${dataHora(g.enviado_em || g.registrado_em)}</span></span>
+      <b><span class="tag ${corStatus(g.status)}">${g.status}</span></b></div>
+    ${fotos && fotos[g.id] && fotos[g.id].length ? `<div class="fotos" style="margin-bottom:8px">${fotos[g.id].map(f => fotoTile(f, false)).join("")}</div>` : ""}`).join("");
+  return `<div class="card"><h3>OB já registrados deste material (${outros.length})</h3>${l}
+    <div class="hint">Um código pode ter mais de um OB. Só registre outro se a peça tiver outro fabricante ou outro PN.</div></div>`;
+}
 
 
 /* ---------- Entrar / trocar senha ---------- */
@@ -612,33 +618,20 @@ tela.novo = async () => {
 
 /* ---------- Situação do código ---------- */
 tela.situacao = async (cod, digitado) => {
-  const [r, res] = await Promise.all([api.registro(cod), api.resolver([cod])]);
+  const [regs, res] = await Promise.all([api.registros(cod), api.resolver([cod])]);
   const dp = res[cod];
-  if(r && r.registrado_por == U.email && ["EM_COLETA","DEVOLVIDO"].includes(r.status)){ S = {id:r.id, de:"novo"}; return ir("registro"); }
-  let html = `<div class="card"><div class="kv"><span>Código da etiqueta</span><b>${esc(cod)}</b></div></div>` + cardDepara(cod, dp);
-  const outro = !r ? await api.outroDoMesmoMaterial(cod, dp) : null;
-  if(outro){
-    html += `<div class="card"><div class="msg err" style="margin:0">O material <b>${esc(outro.cod_m)}</b> já tem OpenBox registrado pelo código <b>${esc(outro.cod_etiqueta)}</b> (${esc(outro.status)}, ${esc(outro.registrado_por)}). Não registre de novo; se a informação estiver diferente, avise o aprovador.</div></div>
-      <button class="btn sec" data-ir="novo">Digitar outro</button>`;
-  } else if(!r){
-    html += `<button class="btn pri" id="iniciar">Iniciar registro</button>`;
-  } else if(["EM_COLETA","DEVOLVIDO"].includes(r.status)){
-    html += `<div class="card"><div class="msg err" style="margin:0">Em registro por <b>${esc(r.registrado_por)}</b> desde ${dataHora(r.registrado_em)}.</div></div>
-      <button class="btn sec" data-ir="novo">Digitar outro</button>`;
-  } else {
-    const fs = await api.fotos(r.id);
-    html += `<div class="card">
-        <div class="kv"><span>Fabricante</span><b>${esc(r.fabricante)}</b></div>
-        <div class="kv"><span>PN do fabricante</span><b>${esc(r.pn_oem)}</b></div>
-        <div class="kv"><span>Registrado por</span><b>${esc(r.registrado_por)}<br><span class="small">${dataHora(r.enviado_em)}</span></b></div>
-        <div class="kv"><span>Situação</span><b><span class="tag ${corStatus(r.status)}">${r.status}</span></b></div>
-      </div>
-      <div class="fotos" style="margin-bottom:12px">${fs.map(f => fotoTile(f, false)).join("")}</div>
-      <div class="msg info">Este código já tem OpenBox registrado. Se estiver diferente, avise o aprovador.</div>
-      <button class="btn ok" data-ir="novo">Digitar outro</button>`;
-  }
+  const meu = regs.find(r => r.registrado_por == U.email && ["EM_COLETA","DEVOLVIDO"].includes(r.status));
+  if(meu){ S = {id:meu.id, de:"novo"}; return ir("registro"); }
+  const outros = doMaterial(await api.relacionados(res), cod, dp);
+  const fotos = {};
+  for(const g of outros.slice(0, 6)) fotos[g.id] = await api.fotos(g.id);
+  let html = `<div class="card"><div class="kv"><span>Código da etiqueta</span><b>${esc(cod)}</b></div></div>` + cardDepara(cod, dp) + cardOutros(outros, cod, fotos);
+  html += outros.length
+    ? `<button class="btn pri" id="iniciar">Registrar outro OB (fabricante ou PN diferente)</button>
+       <button class="btn sec" data-ir="novo">Digitar outro código</button>`
+    : `<button class="btn pri" id="iniciar">Iniciar registro</button>`;
   quadro({titulo:esc(cod), voltar:"novo", html});
-  if($("#iniciar")) $("#iniciar").onclick = async () => {
+  $("#iniciar").onclick = async () => {
     try{ const n = await ocupado(() => api.iniciar(cod, digitado || cod)); S = {id:n.id, de:"novo"}; ir("registro"); }
     catch(e){ toast(e.message, "err"); ir("situacao", cod, digitado); }
   };
@@ -649,9 +642,11 @@ tela.registro = async () => {
   const r = await api.porId(S.id);
   if(!r) return ir(S.de || "inicio");
   const dp = (await api.resolver([r.cod_etiqueta]))[r.cod_etiqueta];
+  const outros = doMaterial(await api.relacionados({[r.cod_etiqueta]: dp}), r.cod_etiqueta, dp, r.id);
   quadro({titulo:esc(r.cod_etiqueta), voltar:S.de || "inicio", html:`
     ${r.status=="DEVOLVIDO" ? `<div class="msg warn" style="margin:0 0 12px">Devolvido: ${esc(r.motivo_devolucao)}</div>` : ""}
     ${cardDepara(r.cod_etiqueta, dp)}
+    ${cardOutros(outros, r.cod_etiqueta)}
     <div class="card"><h3>Fabricante original</h3>
       <label style="margin-top:0">Fabricante</label><input type="text" id="fab" autocomplete="off" placeholder="Como está na peça" value="${esc(r.fabricante || "")}">
       <label>PN do fabricante</label><input type="text" id="pno" autocomplete="off" placeholder="Como está na peça" value="${esc(r.pn_oem || "")}">
@@ -691,7 +686,12 @@ tela.registro = async () => {
     catch(er){ $("#mo").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
   };
   $("#env").onclick = async () => {
-    try{ await ocupado(() => api.salvar(r.id, {...dados(), status:"ENVIADO"}), "Enviando…");
+    try{
+      const d = dados();
+      const rel = await ocupado(() => api.relacionados({[r.cod_etiqueta]: dp}), "Conferindo…");
+      const dup = doMaterial(rel, r.cod_etiqueta, dp, r.id).find(g => mesmoOb(g, d));
+      if(dup) throw new ErroRegra(`Este material já tem este OB (${d.fabricante} · PN ${d.pn_oem}) pelo código ${dup.cod_etiqueta} (${dup.status}, ${dup.registrado_por}). Não registre de novo: exclua este registro ou corrija o fabricante ou o PN.`);
+      await ocupado(() => api.salvar(r.id, {...d, status:"ENVIADO"}), "Enviando…");
       S = {msg:"OpenBox de " + r.cod_etiqueta + " enviado para aprovação."}; ir("enviado"); }
     catch(er){ $("#mo").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
   };
@@ -753,14 +753,18 @@ tela.aprovacao = async () => {
     .map(([x, n]) => `Base de ${n} sem atualização ${x.em ? "desde " + dataHora(x.em) : "(nunca carregada)"}.`);
   const avisoBases = velhas.length ? `<div class="msg warn" style="margin:0 0 12px"><b>${velhas.join(" ")}</b> O robô das bases não rodou: confira o log no PC do Daniel ou carregue a planilha à mão no fim desta tela.</div>` : "";
   const res = await api.resolver(fila.concat(aprov).map(r => r.cod_etiqueta));
+  const rel = await api.relacionados(Object.fromEntries(fila.map(r => [r.cod_etiqueta, res[r.cod_etiqueta]])));
   const blocos = [];
   for(const r of fila){
     const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta], cl = classificar(r.cod_etiqueta, dp);
+    const out = doMaterial(rel, r.cod_etiqueta, dp, r.id), dup = out.find(g => mesmoOb(g, r));
+    const nCod = out.filter(g => g.cod_etiqueta == r.cod_etiqueta).length;
     blocos.push(`<div class="it" data-id="${r.id}">
       <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${cl.ok ? "t-ok" : "t-warn"}">${cl.ok ? (dp.length == 1 ? esc(dp[0].cod_m) : dp.length + " códigos M") : cl.situacao}</span></div>
       <div class="small"><b>${cl.tipo}</b> · ${cl.situacao}</div>
       <div class="small">${dp.map(x => esc(x.cod_m) + visTag(x) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Sem código M: se aprovado, fica pendente até a base trazer o código"}</div>
-      <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}</div>
+      <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}${nCod ? ` <span class="tag t-info">${nCod + 1} OB neste código</span>` : ""}</div>
+      ${out.length ? `<div class="msg ${dup ? "err" : "info"}" style="margin:6px 0">${dup ? "<b>Mesmo fabricante e PN de outro OB deste material: devolva este registro.</b><br>" : ""}Outros OB deste material: ${out.map(g => obTxt(g, r.cod_etiqueta) + " (" + g.status + ")").join("; ")}</div>` : ""}
       <div class="small">${esc(r.registrado_por)} · ${dataHora(r.enviado_em)}${r.cod_digitado != r.cod_etiqueta ? " · digitado: " + esc(r.cod_digitado) : ""}</div>
       <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
       <div class="acoes" style="margin-top:10px">${ACOES}</div>
@@ -768,10 +772,12 @@ tela.aprovacao = async () => {
   }
   const cls = {}; aprov.forEach(r => cls[r.cod_etiqueta] = classificar(r.cod_etiqueta, res[r.cod_etiqueta]));
   const paraFluig = aprov.filter(r => cls[r.cod_etiqueta].ok), pendentes = aprov.filter(r => !cls[r.cod_etiqueta].ok);
-  /* Uma linha de carga por código M (CBO com vários M = várias linhas, mesmo fabricante e PN). M repetido entre registros sai uma vez. */
+  /* Uma linha de carga por código M e OB (CBO com vários M = várias linhas; código com vários OB = uma linha por OB).
+     O mesmo M com o mesmo fabricante e PN sai uma vez só. */
   const vistos = new Set(), linhasFluig = [];
   for(const r of paraFluig) for(const x of res[r.cod_etiqueta]){
-    if(vistos.has(x.cod_m)) continue; vistos.add(x.cod_m);
+    const k = x.cod_m + "|" + r.fabricante + "|" + r.pn_oem;
+    if(vistos.has(k)) continue; vistos.add(k);
     linhasFluig.push([x.cod_m, "", "", "OB", "", "", "", r.fabricante, "", r.pn_oem, "", "", "", ""]);
   }
   const nM = paraFluig.filter(r => cls[r.cod_etiqueta].tipo == "CÓDIGO M").length;
@@ -784,7 +790,7 @@ tela.aprovacao = async () => {
       <div class="kv"><span>Prontos para o Fluig (registros)</span><b>${paraFluig.length}</b></div>
       <div class="kv"><span>· por código M (cadastro OCP)</span><b>${nM}</b></div>
       <div class="kv"><span>· por código CBO (De x Para)</span><b>${paraFluig.length - nM}</b></div>
-      <div class="kv"><span>Linhas da carga (uma por código M)</span><b>${linhasFluig.length}</b></div>
+      <div class="kv"><span>Linhas da carga (uma por código M e OB)</span><b>${linhasFluig.length}</b></div>
       <button class="btn pri" id="fluig" ${linhasFluig.length ? "" : "disabled"}>Baixar CARGA OPENBOX (${linhasFluig.length} linhas)</button>
       <div id="fluigbox"></div>
     </div>
