@@ -253,8 +253,15 @@ const api = (() => {
       for(const c of cods) res[c] = ehCodM(c) ? [{cod_m:c, proprio:true}] : [];
       const cbo = cods.filter(c => !ehCodM(c));
       for(let i = 0; i < cbo.length; i += 200){
-        const d = ok(await cli().from("depara").select("cbo_norm,cod_m").in("cbo_norm", cbo.slice(i, i+200)));
-        d.forEach(x => res[x.cbo_norm].push({cod_m:x.cod_m}));
+        const d = ok(await cli().from("depara").select("cbo_norm,cod_m,visivel").in("cbo_norm", cbo.slice(i, i+200)));
+        d.forEach(x => res[x.cbo_norm].push({cod_m:x.cod_m, visivel:x.visivel !== false}));
+      }
+      /* Regra de 08/12 (João): vale só a visibilidade OCP. Havendo M visível, ficam só os visíveis (todos);
+         sem nenhum visível, ficam todos os não visíveis. Todos os que ficarem vão para a carga do Fluig. */
+      for(const c of cbo){
+        const vis = res[c].filter(x => x.visivel);
+        if(vis.length) res[c] = vis;
+        res[c].sort((a, b) => a.cod_m < b.cod_m ? -1 : 1);
       }
       const ms = [...new Set(Object.values(res).flat().map(x => x.cod_m))];
       const desc = {};
@@ -267,18 +274,19 @@ const api = (() => {
       }
       return res;
     },
-    /* Mesmo material (código M) já registrado por outro código: o próprio M ou um CBO que aponta só para ele */
+    /* Algum código M deste registro já tem OB por outro código (o próprio M ou um CBO cujo De x Para chega nele) */
     async outroDoMesmoMaterial(cod, lista){
-      const m = ehCodM(cod) ? (lista.length ? cod : null) : (lista.length == 1 ? lista[0].cod_m : null);
-      if(!m) return null;
-      const cbos = ok(await cli().from("depara").select("cbo_norm").eq("cod_m", m)).map(x => x.cbo_norm);
-      const cands = [...new Set([m, ...cbos])].filter(c => c != cod);
+      const ms = lista.map(x => x.cod_m);
+      if(!ms.length) return null;
+      const cbos = ok(await cli().from("depara").select("cbo_norm").in("cod_m", ms)).map(x => x.cbo_norm);
+      const cands = [...new Set([...ms, ...cbos])].filter(c => c != cod);
       for(let i = 0; i < cands.length; i += 200){
         const regs = ok(await cli().from("ob_avulso").select("cod_etiqueta,status,registrado_por").in("cod_etiqueta", cands.slice(i, i+200)));
         for(const g of regs){
-          if(g.cod_etiqueta == m) return {...g, cod_m:m};
-          const l = (await this.resolver([g.cod_etiqueta]))[g.cod_etiqueta];   // CBO conta só se apontar exclusivamente para este M
-          if(l.length == 1) return {...g, cod_m:m};
+          if(ms.includes(g.cod_etiqueta)) return {...g, cod_m:g.cod_etiqueta};
+          const l = (await this.resolver([g.cod_etiqueta]))[g.cod_etiqueta];   // conta pelo De x Para que vale hoje para aquele CBO
+          const m = l.map(x => x.cod_m).find(x => ms.includes(x));
+          if(m) return {...g, cod_m:m};
         }
       }
       return null;
@@ -388,7 +396,7 @@ async function lerDeparaXlsx(file, progresso){
       ss.push(xmlTexto(t));
     });
   }
-  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st", "STATUS CODIGO CBO":"stc"};
+  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st"};
   let col = null, linhas = 0, validas = 0;
   const pares = new Map(), rejeitadas = {semCodigo:0, mInvalido:0};
   progresso("Lendo linhas da planilha…");
@@ -405,16 +413,17 @@ async function lerDeparaXlsx(file, progresso){
     if(!col){
       col = {};
       for(const [letra, nome] of Object.entries(cel)){ const k = precisa[semAcento(nome)]; if(k && !col[k]) col[k] = letra; }
-      if(!col.cbo || !col.m || !col.st || !col.stc) throw new ErroRegra("A planilha precisa das colunas Código CBO, Código M OCP, Status Código CBO e Status Código OCP.");
+      if(!col.cbo || !col.m || !col.st) throw new ErroRegra("A planilha precisa das colunas Código CBO, Código M OCP e Status Código OCP.");
       return;
     }
     linhas++;
-    if(semAcento(cel[col.st]) != "VISIVEL" || semAcento(cel[col.stc]) != "ATIVO") return;   // De x Para válido: Ativo na CBO e Visível na OCP
-    validas++;
+    const visivel = semAcento(cel[col.st]) == "VISIVEL";   // desde 08/12 vale só a visibilidade OCP; todos os pares entram
+    if(visivel) validas++;
     const cbo = String(cel[col.cbo] || "").trim(), cbo_norm = normEtq(cbo), cod_m = normCod(cel[col.m]);
     if(!cbo_norm){ rejeitadas.semCodigo++; return; }
     if(!ehCodM(cod_m)){ rejeitadas.mInvalido++; return; }
-    pares.set(cbo_norm + "|" + cod_m, {cbo_norm, cbo, cod_m});
+    const k = cbo_norm + "|" + cod_m, ant = pares.get(k);
+    pares.set(k, {cbo_norm, cbo: ant ? ant.cbo : cbo, cod_m, visivel: visivel || !!(ant && ant.visivel)});   // par repetido: visível se alguma linha for
     if(linhas % 20000 == 0) progresso(`Lidas ${fmt(linhas)} linhas…`);
   });
   return {linhas, validas, rejeitadas, pares: [...pares.values()]};
@@ -512,20 +521,23 @@ const corStatus = s => ({EM_COLETA:"t-warn", DEVOLVIDO:"t-err", ENVIADO:"t-info"
 
 /* Classificação do código digitado. Dois processos no mesmo app:
    - CÓDIGO M: OpenBox de um cadastro OCP; vale se o código existe no OCP_CAD_PRODUTO.
-   - CÓDIGO CBO: etiqueta CBO/SAP; vale se o De x Para aponta para exatamente 1 código M. */
+   - CÓDIGO CBO: etiqueta CBO/SAP; vale se o De x Para tem pelo menos 1 código M (visível tem preferência;
+     com vários, o OB vai para todos). Sem código M, o registro fica pendente e sai sozinho quando a base trouxer o código. */
 function classificar(cod, lista){
   if(ehCodM(cod)) return lista.length ? {tipo:"CÓDIGO M", situacao:"CADASTRO OCP", ok:true}
                                       : {tipo:"CÓDIGO M", situacao:"CÓDIGO M NÃO ENCONTRADO NO CADASTRO", ok:false};
   if(!lista.length) return {tipo:"CÓDIGO CBO", situacao:"SEM DE-PARA", ok:false};
-  if(lista.length > 1) return {tipo:"CÓDIGO CBO", situacao:"DE-PARA COM " + lista.length + " CÓDIGOS M", ok:false};
-  return {tipo:"CÓDIGO CBO", situacao:"DE-PARA OK", ok:true};
+  const nv = lista[0].visivel ? "" : " NÃO VISÍVE" + (lista.length > 1 ? "IS" : "L");
+  if(lista.length > 1) return {tipo:"CÓDIGO CBO", situacao:"DE-PARA COM " + lista.length + " CÓDIGOS M" + nv, ok:true};
+  return {tipo:"CÓDIGO CBO", situacao:"DE-PARA OK" + (nv ? " · M" + nv : ""), ok:true};
 }
+const visTag = x => x.proprio || x.visivel ? "" : ` <span class="tag t-warn">não visível</span>`;
 function cardDepara(cod, lista){
-  if(ehCodM(cod) && !lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código M ${esc(cod)} não encontrado no cadastro OCP.</b> Confira o código. Se estiver certo, registre: o aprovador encaminha ao time de cadastro.</div>`;
-  if(!lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código CBO sem De x Para: ${esc(cod)}.</b> Registre normalmente: o aprovador encaminha ao time de cadastro para o saneamento.</div>`;
+  if(ehCodM(cod) && !lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código M ${esc(cod)} não encontrado no cadastro OCP.</b> Confira o código. Se estiver certo, registre: o OB fica pendente até o código aparecer na base de materiais.</div>`;
+  if(!lista.length) return `<div class="msg warn" style="margin:0 0 12px"><b>Código CBO sem De x Para: ${esc(cod)}.</b> Registre normalmente: o OB fica pendente até o De x Para trazer o código M.</div>`;
   if(lista[0].proprio) return `<div class="card prod"><div class="small">Código M · cadastro OCP</div><b>${esc(lista[0].descricao || "")}</b></div>`;
-  const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
-  return `<div class="card prod"><div class="small">${lista.length == 1 ? "Código CBO · De x Para encontrado" : `Código CBO · De x Para com ${lista.length} códigos M: o aprovador encaminha ao cadastro`}</div>${itens}</div>`;
+  const itens = lista.map(x => `<div class="kv"><span>${esc(x.cod_m)}${visTag(x)}</span><b style="font-weight:500">${esc(x.descricao || "Não encontrado no OCP_CAD_PRODUTO")}</b></div>`).join("");
+  return `<div class="card prod"><div class="small">${lista.length == 1 ? "Código CBO · De x Para encontrado" : `Código CBO · De x Para com ${lista.length} códigos M: o OB vai para todos`}</div>${itens}</div>`;
 }
 
 
@@ -745,9 +757,9 @@ tela.aprovacao = async () => {
   for(const r of fila){
     const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta], cl = classificar(r.cod_etiqueta, dp);
     blocos.push(`<div class="it" data-id="${r.id}">
-      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${cl.ok ? "t-ok" : "t-warn"}">${cl.ok ? esc(dp[0].cod_m) : cl.situacao}</span></div>
+      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${cl.ok ? "t-ok" : "t-warn"}">${cl.ok ? (dp.length == 1 ? esc(dp[0].cod_m) : dp.length + " códigos M") : cl.situacao}</span></div>
       <div class="small"><b>${cl.tipo}</b> · ${cl.situacao}</div>
-      <div class="small">${dp.map(x => esc(x.cod_m) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Vai para o saneamento do cadastro"}</div>
+      <div class="small">${dp.map(x => esc(x.cod_m) + visTag(x) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Sem código M: se aprovado, fica pendente até a base trazer o código"}</div>
       <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}</div>
       <div class="small">${esc(r.registrado_por)} · ${dataHora(r.enviado_em)}${r.cod_digitado != r.cod_etiqueta ? " · digitado: " + esc(r.cod_digitado) : ""}</div>
       <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
@@ -755,26 +767,31 @@ tela.aprovacao = async () => {
     </div>`);
   }
   const cls = {}; aprov.forEach(r => cls[r.cod_etiqueta] = classificar(r.cod_etiqueta, res[r.cod_etiqueta]));
-  const vistos = new Set(), paraFluig = [], paraCadastro = [];
-  for(const r of aprov){
-    const c = cls[r.cod_etiqueta];
-    if(c.ok && vistos.has(res[r.cod_etiqueta][0].cod_m)) c.situacao = "CÓDIGO M REPETIDO EM OUTRO REGISTRO", c.ok = false;
-    if(c.ok){ vistos.add(res[r.cod_etiqueta][0].cod_m); paraFluig.push(r); } else paraCadastro.push(r);
+  const paraFluig = aprov.filter(r => cls[r.cod_etiqueta].ok), pendentes = aprov.filter(r => !cls[r.cod_etiqueta].ok);
+  /* Uma linha de carga por código M (CBO com vários M = várias linhas, mesmo fabricante e PN). M repetido entre registros sai uma vez. */
+  const vistos = new Set(), linhasFluig = [];
+  for(const r of paraFluig) for(const x of res[r.cod_etiqueta]){
+    if(vistos.has(x.cod_m)) continue; vistos.add(x.cod_m);
+    linhasFluig.push([x.cod_m, "", "", "OB", "", "", "", r.fabricante, "", r.pn_oem, "", "", "", ""]);
   }
   const nM = paraFluig.filter(r => cls[r.cod_etiqueta].tipo == "CÓDIGO M").length;
+  const listaPend = pendentes.slice(0, 100).map(r => `<div class="kv"><span>${esc(r.cod_etiqueta)}</span><b style="font-weight:500">${cls[r.cod_etiqueta].situacao}</b></div>`).join("");
   quadro({titulo:"Aprovação", voltar:"inicio", html:`${avisoBases}
     <h3>Aguardando aprovação (${fila.length})</h3>
     <div class="lista" id="fila">${blocos.join("") || '<div class="card small">Nada aguardando.</div>'}</div>
     <h3>Aprovados</h3>
     <div class="card">
-      <div class="kv"><span>Prontos para o Fluig</span><b>${paraFluig.length}</b></div>
+      <div class="kv"><span>Prontos para o Fluig (registros)</span><b>${paraFluig.length}</b></div>
       <div class="kv"><span>· por código M (cadastro OCP)</span><b>${nM}</b></div>
-      <div class="kv"><span>· por código CBO (De x Para com 1 M)</span><b>${paraFluig.length - nM}</b></div>
-      <div class="kv"><span>Para o saneamento do cadastro (sem De x Para, vários M ou código M não encontrado)</span><b>${paraCadastro.length}</b></div>
-      <button class="btn pri" id="fluig" ${paraFluig.length ? "" : "disabled"}>Baixar CARGA OPENBOX (${paraFluig.length})</button>
+      <div class="kv"><span>· por código CBO (De x Para)</span><b>${paraFluig.length - nM}</b></div>
+      <div class="kv"><span>Linhas da carga (uma por código M)</span><b>${linhasFluig.length}</b></div>
+      <button class="btn pri" id="fluig" ${linhasFluig.length ? "" : "disabled"}>Baixar CARGA OPENBOX (${linhasFluig.length} linhas)</button>
       <div id="fluigbox"></div>
-      <button class="btn sec" id="saneam" ${paraCadastro.length ? "" : "disabled"}>Baixar lista para o cadastro (${paraCadastro.length})</button>
-      <div class="hint">A lista do cadastro não é marcada: quando o De x Para for corrigido e a planilha carregada de novo, o item passa sozinho para "Prontos para o Fluig".</div>
+    </div>
+    <h3>Pendentes sem código M (${pendentes.length})</h3>
+    <div class="card">
+      ${listaPend || '<div class="small">Nenhum.</div>'}${pendentes.length > 100 ? `<div class="small">… e mais ${pendentes.length - 100}.</div>` : ""}
+      <div class="hint">Aprovados que ainda não têm código M: código CBO fora do De x Para ou código M fora da base de materiais. Não precisa fazer nada: quando o robô (todo dia às 9h) trouxer o código, o item passa sozinho para a CARGA OPENBOX.</div>
     </div>
     <h3>Fotos para o SharePoint</h3>
     <div class="card">
@@ -791,7 +808,7 @@ tela.aprovacao = async () => {
       <div class="kv"><span>Última carga de materiais</span><b>${infoP.em ? dataHora(infoP.em) : "nunca"}</b></div>
       <button class="btn sec" id="dp">Atualizar De x Para (.xlsx)</button>
       <div id="dpmsg"></div>
-      <div class="hint">Planilha "De x Para - OCP CBO". Entram só as linhas com Status Código CBO = Ativo e Status Código OCP = Visível. A carga substitui a anterior. As duas bases são atualizadas todo dia pelo robô do PC do Daniel; o botão é só para quando o robô falhar.</div>
+      <div class="hint">Planilha "De x Para - OCP CBO". Entram todos os pares CBO x M, com a visibilidade OCP (o visível tem preferência; o Status Código CBO não conta desde 08/12). A carga substitui a anterior. As duas bases são atualizadas todo dia pelo robô do PC do Daniel; o botão é só para quando o robô falhar.</div>
     </div>`});
 
   $("#fila").onclick = async e => {
@@ -816,21 +833,14 @@ tela.aprovacao = async () => {
 
   $("#fluig").onclick = () => {
     const hoje = new Date(), dd = String(hoje.getDate()).padStart(2,"0") + "." + String(hoje.getMonth()+1).padStart(2,"0");
-    fluigExportados = paraFluig.map(r => ({id:r.id, cod_m:res[r.cod_etiqueta][0].cod_m}));
-    baixarCsv(`CARGA OPENBOX AVULSO ${dd}.csv`, [LAYOUT_OB].concat(paraFluig.map(r =>
-      [res[r.cod_etiqueta][0].cod_m, "", "", "OB", "", "", "", r.fabricante, "", r.pn_oem, "", "", "", ""])));
+    fluigExportados = paraFluig.map(r => ({id:r.id, cod_m:res[r.cod_etiqueta].map(x => x.cod_m).join(" / ")}));
+    baixarCsv(`CARGA OPENBOX AVULSO ${dd}.csv`, [LAYOUT_OB].concat(linhasFluig));
     $("#fluigbox").innerHTML = `<div class="msg info" style="margin:10px 0 0">Depois de lançar no Fluig, marque como enviadas para não saírem de novo.</div>
-      <button class="btn ok" id="marcar">Marcar ${fluigExportados.length} como enviada(s)</button>`;
+      <button class="btn ok" id="marcar">Marcar ${fluigExportados.length} registro(s) como enviado(s)</button>`;
     $("#marcar").onclick = async () => {
       try{ await ocupado(() => api.marcarFluig(fluigExportados)); toast(fluigExportados.length + " marcada(s)."); fluigExportados = []; tela.aprovacao(); }
       catch(er){ toast(er.message, "err"); }
     };
-  };
-  $("#saneam").onclick = () => {
-    const hoje = new Date().toISOString().slice(0,10);
-    baixarCsv(`OPENBOX SANEAMENTO CADASTRO ${hoje}.csv`, [["CODIGO ETIQUETA","CODIGO DIGITADO","TIPO CODIGO","SITUACAO","CODIGOS M CANDIDATOS","FABRICANTE","PN FABRICANTE","REGISTRADO POR","APROVADO EM"]]
-      .concat(paraCadastro.map(r => [r.cod_etiqueta, r.cod_digitado, cls[r.cod_etiqueta].tipo, cls[r.cod_etiqueta].situacao, res[r.cod_etiqueta].map(x => x.cod_m).join(" / "),
-        r.fabricante, r.pn_oem, r.registrado_por, dataHora(r.decidido_em)])));
   };
   $("#arq").onclick = async () => {
     $("#arq").disabled = true;
@@ -847,10 +857,10 @@ tela.aprovacao = async () => {
     const msg = t => $("#dpmsg").innerHTML = `<div class="msg info">${esc(t)}</div>`;
     try{
       const r = await lerDeparaXlsx(f, msg);
-      if(!r.pares.length) throw new ErroRegra("Nenhuma linha Ativo/Visível com código CBO e código M válidos.");
+      if(!r.pares.length) throw new ErroRegra("Nenhuma linha com código CBO e código M válidos.");
       $("#carregando").textContent = "Gravando De x Para…"; $("#carregando").style.display = "flex";
       try{ await api.gravarDepara(r.pares, t => $("#carregando").textContent = t); } finally { $("#carregando").style.display = "none"; }
-      toast(`De x Para atualizado: ${fmt(r.pares.length)} pares (de ${fmt(r.validas)} linhas Ativo/Visível em ${fmt(r.linhas)}). Rejeitadas: ${r.rejeitadas.semCodigo} sem código CBO, ${r.rejeitadas.mInvalido} com código M inválido.`);
+      toast(`De x Para atualizado: ${fmt(r.pares.length)} pares, ${fmt(r.pares.filter(x => x.visivel).length)} visíveis (de ${fmt(r.linhas)} linhas). Rejeitadas: ${r.rejeitadas.semCodigo} sem código CBO, ${r.rejeitadas.mInvalido} com código M inválido.`);
       tela.aprovacao();
     }catch(er){ $("#dpmsg").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
   };
