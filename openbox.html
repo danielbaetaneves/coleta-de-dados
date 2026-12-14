@@ -73,7 +73,14 @@ textarea{min-height:120px;resize:vertical}
 .ap .sec{padding:12px 14px;border-bottom:1px solid #eef1f5}
 .ap .lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:2px}
 .ap .cab{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.ap .cod{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.ap .cod{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.ap .cod.vazio{color:var(--mut);font-weight:500}
+.ap .grade.codigos{border-bottom:1px solid #eef1f5}
+.ap .mcod{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ap .mcod+.mcod{margin-top:6px}
+.ap .val.vazia{color:var(--mut);font-style:italic;font-weight:500}
+.ap .sec.descr{background:#f6f8fb}
+.ap .sec.descr .desc+.desc{margin-top:6px}
 .ap .desc{font-size:14px;line-height:1.35;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .ap .desc.vazia{color:var(--mut);font-style:italic}
 .ap .sec.m{background:#f6f8fb}
@@ -908,23 +915,33 @@ tela.aprovacao = async () => {
 };
 /* Card de cada registro na Aprovação (14/12): SAP e descrição, código M e visibilidade, fabricante | PN, operador | data */
 function cardAprovacao(r, dp, cl, fs, out, dup, nCod){
-  const ehM = ehCodM(r.cod_etiqueta), descSap = (dp.find(x => x.desc_cbo) || {}).desc_cbo;
-  const tagCod = nCod ? `<span class="tag t-info">${nCod + 1} OB neste código</span>` : "";
-  const topo = ehM
-    ? `<div class="sec"><span class="lbl">Código M · cadastro OCP</span><div class="cab"><span class="cod">${esc(r.cod_etiqueta)}</span>${tagCod}</div>
-        <div class="desc ${dp.length ? "" : "vazia"}">${dp.length ? esc(dp[0].descricao || "") : "Não encontrado no cadastro OCP: fica pendente até aparecer na base de materiais"}</div></div>`
-    : `<div class="sec"><span class="lbl">Código SAP</span><div class="cab"><span class="cod">${esc(r.cod_etiqueta)}</span>${tagCod}</div>
-        <div class="desc ${descSap ? "" : "vazia"}" title="${esc(descSap || "")}">${descSap ? esc(descSap) : "Sem descrição SAP na base De x Para"}</div></div>
-       <div class="sec m"><span class="lbl">${dp.length > 1 ? dp.length + " códigos M (o OB vai para todos)" : "Código M"}</span>
-        ${dp.length ? dp.map(x => `<div class="mlin"><span class="cm">${esc(x.cod_m)}</span><span class="ds">${esc(x.descricao || "Sem descrição no OCP_CAD_PRODUTO")}</span>
-          <span class="tag ${x.visivel ? "t-ok" : "t-warn"}">${x.visivel ? "Visível" : "Não visível"}</span></div>`).join("")
-          : `<div class="desc vazia">Sem De x Para: se aprovado, fica pendente até a base trazer o código M</div>`}</div>`;
+  /* 14/12 (v2, pedido do Daniel): um campo para o código SAP, outro para o código M e outro para a descrição.
+     Descrição = a que vem pelo De x Para: a do código M no cadastro OCP; sem ela, o texto do CBO na planilha De x Para. */
+  const ehM = ehCodM(r.cod_etiqueta);
+  const tagCod = nCod ? `<div style="margin-top:4px"><span class="tag t-info">${nCod + 1} OB neste código</span></div>` : "";
+  const sap = ehM ? `<div class="cod vazio">—</div><div class="small">código M digitado</div>${tagCod}`
+                  : `<div class="cod">${esc(r.cod_etiqueta)}</div>${tagCod}`;
+  const vis = x => x.proprio ? "" : `<span class="tag ${x.visivel ? "t-ok" : "t-warn"}">${x.visivel ? "Visível" : "Não visível"}</span>`;
+  const m = dp.length ? dp.map(x => `<div class="mcod"><span class="cod">${esc(x.cod_m)}</span>${vis(x)}</div>`).join("")
+                      : `<div class="val vazia">${ehM ? "Fora do cadastro OCP" : "Sem De x Para"}</div>`;
+  const dsc = x => x.descricao || x.desc_cbo || "";
+  const descs = dp.filter(x => dsc(x));
+  const desc = !dp.length
+      ? `<div class="desc vazia">${ehM ? "Código M não encontrado no cadastro OCP: se aprovado, fica pendente até aparecer na base de materiais" : "Código sem De x Para: se aprovado, fica pendente até a base trazer o código M"}</div>`
+    : !descs.length ? `<div class="desc vazia">Sem descrição no De x Para nem no cadastro OCP</div>`
+    : dp.length == 1 ? `<div class="desc" title="${esc(dsc(dp[0]))}">${esc(dsc(dp[0]))}</div>`
+    : descs.map(x => `<div class="desc" title="${esc(dsc(x))}"><b>${esc(x.cod_m)}</b> · ${esc(dsc(x))}</div>`).join("");
   const outros = out.length ? `<div class="msg ${dup ? "err" : "info"}">${dup ? "<b>Mesmo fabricante e PN de outro OB deste material: devolva este registro.</b><br>" : ""}Outros OB deste material: ${out.map(g => obTxt(g, r.cod_etiqueta) + " (" + g.status + ")").join("; ")}</div>` : "";
-  return `<div class="ap" data-id="${r.id}">${topo}
+  return `<div class="ap" data-id="${r.id}">
+    <div class="grade codigos">
+      <div><span class="lbl">Código SAP</span>${sap}</div>
+      <div><span class="lbl">${dp.length > 1 ? dp.length + " códigos M (o OB vai para todos)" : "Código M"}</span>${m}</div>
+    </div>
+    <div class="sec descr"><span class="lbl">Descrição</span>${desc}</div>
     <div class="grade">
       <div><span class="lbl">Fabricante</span><div class="val">${esc(r.fabricante)}</div></div>
       <div><span class="lbl">P/N</span><div class="val">${esc(r.pn_oem)}</div></div>
-      <div><span class="lbl">Operador</span><div class="val leve">${esc(r.registrado_por.split("@")[0])}</div></div>
+      <div><span class="lbl">Operador</span><div class="val leve">${esc(r.registrado_por)}</div></div>
       <div><span class="lbl">Data e hora</span><div class="val leve">${dataHora(r.enviado_em)}</div></div>
     </div>
     ${outros ? `<div class="extra">${outros}</div>` : ""}
