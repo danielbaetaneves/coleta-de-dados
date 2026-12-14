@@ -68,6 +68,28 @@ textarea{min-height:120px;resize:vertical}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92%;padding:12px 16px;border-radius:10px;font-size:15px;z-index:50;display:none;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 #carregando{position:fixed;inset:0;background:rgba(238,242,247,.7);display:none;align-items:center;justify-content:center;z-index:40;font-size:16px;color:var(--azul)}
 .hint{font-size:12px;color:var(--mut);margin-top:6px}
+/* card da aprovação (14/12) */
+.ap{background:#fff;border:1px solid var(--bd);border-radius:14px;margin-bottom:14px;overflow:hidden;box-shadow:0 1px 3px rgba(29,39,51,.06)}
+.ap .sec{padding:12px 14px;border-bottom:1px solid #eef1f5}
+.ap .lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:2px}
+.ap .cab{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ap .cod{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.ap .desc{font-size:14px;line-height:1.35;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ap .desc.vazia{color:var(--mut);font-style:italic}
+.ap .sec.m{background:#f6f8fb}
+.ap .mlin{display:flex;align-items:flex-start;gap:10px}
+.ap .mlin+.mlin{margin-top:8px;padding-top:8px;border-top:1px dashed #dfe5ec}
+.ap .mlin .cm{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+.ap .mlin .ds{flex:1;min-width:0;font-size:14px;line-height:1.35}
+.ap .grade{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;padding:12px 14px}
+.ap .grade .val{font-size:15px;font-weight:600;word-break:break-word;line-height:1.3}
+.ap .grade .val.leve{font-weight:500}
+.ap .grade>div+div{border-left:1px solid #eef1f5;padding-left:16px}
+.ap .grade>div:nth-child(3){border-left:0;padding-left:0}
+.ap .extra{padding:0 14px}
+.ap .extra .msg{margin:0 0 10px}
+.ap .fotos{padding:0 14px;margin-top:0}
+.ap .acoes{padding:12px 14px 14px}
 input[type=file]{display:none}
 </style>
 </head>
@@ -253,8 +275,8 @@ const api = (() => {
       for(const c of cods) res[c] = ehCodM(c) ? [{cod_m:c, proprio:true}] : [];
       const cbo = cods.filter(c => !ehCodM(c));
       for(let i = 0; i < cbo.length; i += 200){
-        const d = ok(await cli().from("depara").select("cbo_norm,cod_m,visivel").in("cbo_norm", cbo.slice(i, i+200)));
-        d.forEach(x => res[x.cbo_norm].push({cod_m:x.cod_m, visivel:x.visivel !== false}));
+        const d = ok(await cli().from("depara").select("cbo_norm,cod_m,visivel,descricao_cbo").in("cbo_norm", cbo.slice(i, i+200)));
+        d.forEach(x => res[x.cbo_norm].push({cod_m:x.cod_m, visivel:x.visivel !== false, desc_cbo:x.descricao_cbo || null}));
       }
       /* Regra de 08/12 (João): vale só a visibilidade OCP. Havendo M visível, ficam só os visíveis (todos);
          sem nenhum visível, ficam todos os não visíveis. Todos os que ficarem vão para a carga do Fluig. */
@@ -323,6 +345,10 @@ const api = (() => {
       if(!d.length) throw new ErroRegra("Só dá para excluir o seu registro em aberto.");
       if(fs.length) await cli().storage.from(BUCKET).remove(fs.map(f => f.caminho));
     },
+    async fabricantesUsados(){
+      const l = ok(await cli().from("ob_avulso").select("fabricante").eq("status", "APROVADO").not("fabricante", "is", null).limit(2000));
+      return [...new Set(l.map(x => x.fabricante))].sort();
+    },
     async meus(){ return ok(await cli().from("ob_avulso").select("*").eq("registrado_por", me.email).order("atualizado_em", {ascending:false}).limit(300)); },
     async fila(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "ENVIADO").order("enviado_em").limit(300)); },
     async aprovados(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "APROVADO").is("exportado_fluig_em", null).order("decidido_em").limit(2000)); },
@@ -373,6 +399,9 @@ const api = (() => {
 })();
 
 /* Lê a planilha "De x Para - OCP CBO": só Status Código CBO = Ativo e Status Código OCP = Visível; pares CBO x M sem repetição */
+/* Descrição SAP (Texto Longo CBO): tira lixo de exportação; "Código não encontrado na base" = sem descrição */
+const limpaDescSap = s => { const t = String(s ?? "").replace(/<\(>|<\)>/g, "").replace(/_x0000_/g, "").replace(/\s+/g, " ").trim();
+  return !t || /NAO ENCONTRADO NA BASE/.test(semAcento(t)) ? null : t.slice(0, 300); };
 const semAcento = s => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 async function lerDeparaXlsx(file, progresso){
   const ents = await zipEntradas(file);
@@ -388,7 +417,7 @@ async function lerDeparaXlsx(file, progresso){
       ss.push(xmlTexto(t));
     });
   }
-  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st"};
+  const precisa = {"CODIGO CBO":"cbo", "CODIGO M OCP":"m", "STATUS CODIGO OCP":"st", "TEXTO LONGO CBO":"ds"};   // ds é opcional
   let col = null, linhas = 0, validas = 0;
   const pares = new Map(), rejeitadas = {semCodigo:0, mInvalido:0};
   progresso("Lendo linhas da planilha…");
@@ -415,7 +444,8 @@ async function lerDeparaXlsx(file, progresso){
     if(!cbo_norm){ rejeitadas.semCodigo++; return; }
     if(!ehCodM(cod_m)){ rejeitadas.mInvalido++; return; }
     const k = cbo_norm + "|" + cod_m, ant = pares.get(k);
-    pares.set(k, {cbo_norm, cbo: ant ? ant.cbo : cbo, cod_m, visivel: visivel || !!(ant && ant.visivel)});   // par repetido: visível se alguma linha for
+    pares.set(k, {cbo_norm, cbo: ant ? ant.cbo : cbo, cod_m, visivel: visivel || !!(ant && ant.visivel),
+      descricao_cbo: (ant && ant.descricao_cbo) || (col.ds ? limpaDescSap(cel[col.ds]) : null)});   // par repetido: visível se alguma linha for
     if(linhas % 20000 == 0) progresso(`Lidas ${fmt(linhas)} linhas…`);
   });
   return {linhas, validas, rejeitadas, pares: [...pares.values()]};
@@ -451,10 +481,14 @@ async function arquivarFotosOb(progresso){
     pasta = escolhida; await pastaDB.set(pasta);
   }
   const lista = await api.fotosParaArquivar();
+  /* 14/12: pasta e nome pelo código M; sem De x Para (ou M fora do cadastro), pelo código da etiqueta.
+     Código com vários M: o primeiro (visível tem preferência). */
+  const resA = lista.length ? await api.resolver(lista.map(f => f.ob_avulso.cod_etiqueta)) : {};
+  const nomeBase = cod => resA[cod] && resA[cod].length ? resA[cod][0].cod_m : cod;
   const ordem = {}, linhas = [];
   let ok = 0, falhas = 0;
   for(const [i, f] of lista.entries()){
-    const cod = f.ob_avulso.cod_etiqueta;
+    const cod = nomeBase(f.ob_avulso.cod_etiqueta);
     ordem[f.ob_id] = (ordem[f.ob_id] || 0) + 1;   // código com vários OB: o número do OB separa as fotos de cada um
     const nome = `${cod}_OB${f.ob_id}_${(f.criado_em || "").slice(0,10).replace(/-/g,"")}_${String(ordem[f.ob_id]).padStart(2,"0")}_${f.id.slice(0,8)}.jpg`;
     const agora = new Date().toLocaleString("pt-BR");
@@ -648,8 +682,12 @@ tela.registro = async () => {
     ${cardDepara(r.cod_etiqueta, dp)}
     ${cardOutros(outros, r.cod_etiqueta)}
     <div class="card"><h3>Fabricante original</h3>
-      <label style="margin-top:0">Fabricante</label><input type="text" id="fab" autocomplete="off" placeholder="Como está na peça" value="${esc(r.fabricante || "")}">
-      <label>PN do fabricante</label><input type="text" id="pno" autocomplete="off" placeholder="Como está na peça" value="${esc(r.pn_oem || "")}">
+      <label style="margin-top:0">Fabricante (só a marca)</label><input type="text" id="fab" list="fabs" autocomplete="off" placeholder="ex.: SCHNEIDER ELECTRIC, SIEMENS, RITTAL" value="${esc(r.fabricante || "")}">
+      <datalist id="fabs"></datalist>
+      <div class="hint">Sem descrição, tipo ou modelo da peça. O modelo vai no PN.</div>
+      <div id="fabaviso"></div>
+      <label>PN do fabricante</label><input type="text" id="pno" autocomplete="off" placeholder="Código da peça, como está na etiqueta" value="${esc(r.pn_oem || "")}">
+      <div class="hint">Só o código. Corrente, tensão, cor, data e número de série não entram.</div>
     </div>
     <div class="card">
       <h3>Fotos <span class="small" id="nf"></span></h3>
@@ -663,7 +701,13 @@ tela.registro = async () => {
     ${r.status=="EM_COLETA" ? `<div id="exclbox"><button class="btn perigo" data-x="pre">Excluir este registro</button></div>` : ""}`});
   let nF = 0;
   const dados = () => ({fabricante: normTxt($("#fab").value) || null, pn_oem: normTxt($("#pno").value) || null});
-  const validar = () => { const d = dados(); $("#env").disabled = !(d.fabricante && d.pn_oem && nF >= FOTOS_MIN); };
+  const validar = () => {
+    const d = dados(); $("#env").disabled = !(d.fabricante && d.pn_oem && nF >= FOTOS_MIN);
+    /* aviso, sem travar: o piloto gravou descrição junto com a marca (ex.: "DISJUNTOR MOTOR (SCHNEIDER ELECTRIC)") */
+    const f = d.fabricante || "", suspeito = /[()]/.test(f) || f.split(" ").length > 3 || /\d/.test(f);
+    $("#fabaviso").innerHTML = suspeito ? `<div class="msg warn" style="margin-top:6px">O fabricante parece ter descrição ou modelo junto. Deixe só a marca (ex.: SCHNEIDER ELECTRIC).</div>` : "";
+  };
+  api.fabricantesUsados().then(l => { const dl = $("#fabs"); if(dl) dl.innerHTML = l.map(x => `<option value="${esc(x)}">`).join(""); }).catch(() => {});
   $("#fab").oninput = $("#pno").oninput = validar;
   const desenhar = async () => {
     const l = await api.fotos(r.id); nF = l.length;
@@ -759,16 +803,7 @@ tela.aprovacao = async () => {
     const fs = await api.fotos(r.id), dp = res[r.cod_etiqueta], cl = classificar(r.cod_etiqueta, dp);
     const out = doMaterial(rel, r.cod_etiqueta, dp, r.id), dup = out.find(g => mesmoOb(g, r));
     const nCod = out.filter(g => g.cod_etiqueta == r.cod_etiqueta).length;
-    blocos.push(`<div class="it" data-id="${r.id}">
-      <div class="top"><b>${esc(r.cod_etiqueta)}</b><span class="tag ${cl.ok ? "t-ok" : "t-warn"}">${cl.ok ? (dp.length == 1 ? esc(dp[0].cod_m) : dp.length + " códigos M") : cl.situacao}</span></div>
-      <div class="small"><b>${cl.tipo}</b> · ${cl.situacao}</div>
-      <div class="small">${dp.map(x => esc(x.cod_m) + visTag(x) + " · " + esc(x.descricao || "sem descrição")).join("<br>") || "Sem código M: se aprovado, fica pendente até a base trazer o código"}</div>
-      <div><b>${esc(r.fabricante)}</b> · PN ${esc(r.pn_oem)}${nCod ? ` <span class="tag t-info">${nCod + 1} OB neste código</span>` : ""}</div>
-      ${out.length ? `<div class="msg ${dup ? "err" : "info"}" style="margin:6px 0">${dup ? "<b>Mesmo fabricante e PN de outro OB deste material: devolva este registro.</b><br>" : ""}Outros OB deste material: ${out.map(g => obTxt(g, r.cod_etiqueta) + " (" + g.status + ")").join("; ")}</div>` : ""}
-      <div class="small">${esc(r.registrado_por)} · ${dataHora(r.enviado_em)}${r.cod_digitado != r.cod_etiqueta ? " · digitado: " + esc(r.cod_digitado) : ""}</div>
-      <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
-      <div class="acoes" style="margin-top:10px">${ACOES}</div>
-    </div>`);
+    blocos.push(cardAprovacao(r, dp, cl, fs, out, dup, nCod));
   }
   const cls = {}; aprov.forEach(r => cls[r.cod_etiqueta] = classificar(r.cod_etiqueta, res[r.cod_etiqueta]));
   const paraFluig = aprov.filter(r => cls[r.cod_etiqueta].ok), pendentes = aprov.filter(r => !cls[r.cod_etiqueta].ok);
@@ -819,7 +854,7 @@ tela.aprovacao = async () => {
 
   $("#fila").onclick = async e => {
     const b = e.target.closest("button[data-a]"); if(!b) return;
-    const it = b.closest(".it"), ac = it.querySelector(".acoes"), id = +it.dataset.id, a = b.dataset.a;
+    const it = b.closest(".ap"), ac = it.querySelector(".acoes"), id = +it.dataset.id, a = b.dataset.a;
     if(a == "cancelar"){ ac.innerHTML = ACOES; return; }
     if(a == "pre-aprovar"){ ac.innerHTML = `<div class="msg info" style="margin:0 0 8px">Aprovar o OpenBox deste código?</div>
       <div class="row"><button class="btn ok" data-a="aprovar" style="margin:0">Confirmar aprovação</button><button class="btn sec" data-a="cancelar" style="margin:0">Cancelar</button></div>`; return; }
@@ -871,6 +906,32 @@ tela.aprovacao = async () => {
     }catch(er){ $("#dpmsg").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
   };
 };
+/* Card de cada registro na Aprovação (14/12): SAP e descrição, código M e visibilidade, fabricante | PN, operador | data */
+function cardAprovacao(r, dp, cl, fs, out, dup, nCod){
+  const ehM = ehCodM(r.cod_etiqueta), descSap = (dp.find(x => x.desc_cbo) || {}).desc_cbo;
+  const tagCod = nCod ? `<span class="tag t-info">${nCod + 1} OB neste código</span>` : "";
+  const topo = ehM
+    ? `<div class="sec"><span class="lbl">Código M · cadastro OCP</span><div class="cab"><span class="cod">${esc(r.cod_etiqueta)}</span>${tagCod}</div>
+        <div class="desc ${dp.length ? "" : "vazia"}">${dp.length ? esc(dp[0].descricao || "") : "Não encontrado no cadastro OCP: fica pendente até aparecer na base de materiais"}</div></div>`
+    : `<div class="sec"><span class="lbl">Código SAP</span><div class="cab"><span class="cod">${esc(r.cod_etiqueta)}</span>${tagCod}</div>
+        <div class="desc ${descSap ? "" : "vazia"}" title="${esc(descSap || "")}">${descSap ? esc(descSap) : "Sem descrição SAP na base De x Para"}</div></div>
+       <div class="sec m"><span class="lbl">${dp.length > 1 ? dp.length + " códigos M (o OB vai para todos)" : "Código M"}</span>
+        ${dp.length ? dp.map(x => `<div class="mlin"><span class="cm">${esc(x.cod_m)}</span><span class="ds">${esc(x.descricao || "Sem descrição no OCP_CAD_PRODUTO")}</span>
+          <span class="tag ${x.visivel ? "t-ok" : "t-warn"}">${x.visivel ? "Visível" : "Não visível"}</span></div>`).join("")
+          : `<div class="desc vazia">Sem De x Para: se aprovado, fica pendente até a base trazer o código M</div>`}</div>`;
+  const outros = out.length ? `<div class="msg ${dup ? "err" : "info"}">${dup ? "<b>Mesmo fabricante e PN de outro OB deste material: devolva este registro.</b><br>" : ""}Outros OB deste material: ${out.map(g => obTxt(g, r.cod_etiqueta) + " (" + g.status + ")").join("; ")}</div>` : "";
+  return `<div class="ap" data-id="${r.id}">${topo}
+    <div class="grade">
+      <div><span class="lbl">Fabricante</span><div class="val">${esc(r.fabricante)}</div></div>
+      <div><span class="lbl">P/N</span><div class="val">${esc(r.pn_oem)}</div></div>
+      <div><span class="lbl">Operador</span><div class="val leve">${esc(r.registrado_por.split("@")[0])}</div></div>
+      <div><span class="lbl">Data e hora</span><div class="val leve">${dataHora(r.enviado_em)}</div></div>
+    </div>
+    ${outros ? `<div class="extra">${outros}</div>` : ""}
+    <div class="fotos">${fs.map(f => fotoTile(f, false)).join("")}</div>
+    <div class="acoes">${ACOES}</div>
+  </div>`;
+}
 const ACOES = `<div class="row"><button class="btn ok" data-a="pre-aprovar" style="margin:0">Aprovar</button><button class="btn perigo" data-a="pre-devolver" style="margin:0">Devolver</button></div>`;
 
 /* ---------- partida ---------- */
