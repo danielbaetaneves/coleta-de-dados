@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b5b86">
-<title>OpenBox avulso</title>
+<title>Coleta de dados | OpenBox</title>
 <style>
 :root{
   --azul:#2b5b86; --azul2:#4f8cc4; --azulcl:#e3edf7; --fundo:#eef2f7; --card:#fff; --bd:#d6dee8;
@@ -539,7 +539,7 @@ function quadro({titulo, voltar, html, inicio=true}){
     <header>
       ${voltar ? `<button class="vol" data-ir="${voltar}" aria-label="Voltar">‹</button>` : ""}
       <img class="logo" src="${LOGO_BRANCO}" alt="OceanPact">
-      <div class="tt"><div class="ap">OpenBox avulso</div><h1>${titulo}</h1></div>
+      <div class="tt"><div class="ap">Coleta de dados | OpenBox</div><h1>${titulo}</h1></div>
       ${inicio && U ? `<button class="home" data-ir="inicio">Início</button>` : ""}
     </header>
     <main>${html}</main>`;
@@ -639,7 +639,7 @@ tela.trocarSenha = async () => {
 tela.inicio = async () => {
   S = {};
   const nFila = U.aprovador ? (await api.fila()).length : 0;
-  quadro({titulo:"OpenBox avulso", inicio:false, html:`
+  quadro({titulo:"Início", inicio:false, html:`
     <div class="card"><div class="small">Material sem identificação de OpenBox: digite o código da etiqueta (CBO/SAP ou M) e registre fabricante original, PN e fotos.</div>
       ${U.aprovador ? `<div class="kv" style="margin-top:8px"><span>Aguardando aprovação</span><b>${nFila}</b></div>` : ""}</div>
     <button class="btn pri" data-ir="novo">Novo registro</button>
