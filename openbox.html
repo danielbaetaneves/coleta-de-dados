@@ -101,6 +101,22 @@ textarea{min-height:120px;resize:vertical}
 .apv .fotos{padding:0 14px;margin-top:0}
 .apv .acoes{padding:12px 14px 14px}
 input[type=file]{display:none}
+/* progresso da campanha (16/12) */
+.pg .grande{font-size:40px;font-weight:700;color:var(--verde);line-height:1;font-variant-numeric:tabular-nums}
+.pg .sub{font-size:14px;color:var(--mut);margin-top:4px}
+.pg .barra{display:flex;height:16px;border-radius:8px;overflow:hidden;background:#e4e9f0;margin:14px 0 10px}
+.pg .barra i{display:block;height:100%}
+.pg .c-ok{background:var(--verde)}.pg .c-env{background:var(--azul2)}.pg .c-col{background:#e0a030}.pg .c-pend{background:#e4e9f0}
+.pg .leg{display:grid;grid-template-columns:1fr;gap:6px;font-size:14px}
+.pg .leg div{display:flex;align-items:center;gap:6px}.pg .leg b{margin-left:auto;font-variant-numeric:tabular-nums}
+.pg .leg i{width:10px;height:10px;border-radius:3px;flex:none}.pg .leg .c-pend{background:#c9d2dd}
+.pg .nums{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pg .num{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:12px}
+.pg .num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.pg .num span{font-size:12px;color:var(--mut)}
+.pg details{background:#fff;border:1px solid var(--bd);border-radius:12px;margin-bottom:12px}
+.pg summary{padding:14px;font-weight:600;cursor:pointer}
+.pg .pend{display:flex;gap:10px;justify-content:space-between;padding:10px 14px;border-top:1px solid #eef1f5;font-size:14px}
+.pg .pend .q{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -363,6 +379,31 @@ const api = (() => {
       return [...new Set(l.map(x => x.fabricante))].sort();
     },
     async meus(){ return ok(await cli().from("ob_avulso").select("*").eq("registrado_por", me.email).order("atualizado_em", {ascending:false}).limit(300)); },
+    /* Progresso da campanha (16/12, pedido do Alexandre): escopo = códigos da tabela estoque (foto do RPA ESTOQUE LOCAL POR LOTE)
+       com o termo na descrição. Um código conta pelo melhor OB que chega nele: pelo próprio M ou por um CBO do De x Para
+       (qualquer par, visível ou não). APROVADO > ENVIADO > EM_COLETA/DEVOLVIDO > sem OB. */
+    async progresso(termo){
+      const est = ok(await cli().from("estoque").select("cod_m,descricao,qtd,lotes,regioes,carregado_em").ilike("descricao", `%${termo}%`).limit(5000));
+      const ms = est.map(e => e.cod_m), sap = {}, cands = new Set(ms), desc = {};
+      ms.forEach(m => sap[m] = []);
+      for(let i = 0; i < ms.length; i += 200){
+        ok(await cli().from("depara").select("cbo_norm,cbo,cod_m").in("cod_m", ms.slice(i, i+200))).forEach(x => { sap[x.cod_m].push(x); cands.add(x.cbo_norm); });
+        ok(await cli().from("produto").select("codigo,descricao").in("codigo", ms.slice(i, i+200))).forEach(p => desc[p.codigo] = p.descricao);
+      }
+      const lc = [...cands], regs = [];
+      for(let i = 0; i < lc.length; i += 200)
+        regs.push(...ok(await cli().from("ob_avulso").select("id,cod_etiqueta,status").in("cod_etiqueta", lc.slice(i, i+200))));
+      const peso = {APROVADO:3, ENVIADO:2, EM_COLETA:1, DEVOLVIDO:1};
+      const porCod = {}; regs.forEach(g => (porCod[g.cod_etiqueta] ||= []).push(g));
+      const itens = est.map(e => {
+        const obs = [...(porCod[e.cod_m] || []), ...sap[e.cod_m].flatMap(x => porCod[x.cbo_norm] || [])];
+        const melhor = obs.reduce((a, g) => Math.max(a, peso[g.status] || 0), 0);
+        return {...e, descricao: desc[e.cod_m] || e.descricao, sap: [...new Set(sap[e.cod_m].map(x => x.cbo))], obs: new Set(obs.map(g => g.id)).size,
+                sit: ["PENDENTE","EM_COLETA","ENVIADO","APROVADO"][melhor]};
+      });
+      const em = est.reduce((a, e) => !a || e.carregado_em > a ? e.carregado_em : a, null);
+      return {itens, nOb: regs.length, em};
+    },
     async fila(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "ENVIADO").order("enviado_em").limit(300)); },
     async aprovados(){ return ok(await cli().from("ob_avulso").select("*").eq("status", "APROVADO").is("exportado_fluig_em", null).order("decidido_em").limit(2000)); },
     async decidir(id, status, motivo){
@@ -645,9 +686,50 @@ tela.inicio = async () => {
     <button class="btn pri" data-ir="novo">Novo registro</button>
     <button class="btn sec" data-ir="meus">Meus registros</button>
     ${U.aprovador ? `<button class="btn sec" data-ir="aprovacao">Aprovação</button>` : ""}
+    <button class="btn sec" data-ir="progresso">Progresso ${CAMPANHA}</button>
     <div class="card"><div class="small">Logado como <b>${esc(U.email)}</b>${U.aprovador ? " · aprovador" : ""}</div>
       <button class="btn sec" id="sair" style="margin:10px 0 0">Sair</button></div>`});
   $("#sair").onclick = async () => { await api.sair(); U = null; ir("entrar"); };
+};
+
+/* ---------- Progresso da campanha (16/12) ---------- */
+const CAMPANHA = "HUISMAN";
+tela.progresso = async () => {
+  const p = await ocupado(() => api.progresso(CAMPANHA), "Carregando…");
+  const it = p.itens, n = it.length;
+  if(!n){
+    quadro({titulo:CAMPANHA, voltar:"inicio", html:`<div class="msg warn" style="margin:0">Nenhum código com ${CAMPANHA} na descrição na foto do estoque${p.em ? " de " + dataHora(p.em) : ""}. A base de estoque é carregada pelo robô às 09:00.</div>`});
+    return;
+  }
+  const c = {APROVADO:0, ENVIADO:0, EM_COLETA:0, PENDENTE:0}; it.forEach(x => c[x.sit]++);
+  const pc = k => c[k] * 100 / n, pct = v => fmt(v, v > 0 && v < 1 ? 1 : 0) + "%";
+  const qTot = it.reduce((a, x) => a + Number(x.qtd), 0), qOk = it.filter(x => x.sit == "APROVADO").reduce((a, x) => a + Number(x.qtd), 0);
+  const nObs = it.reduce((a, x) => a + (x.sit != "PENDENTE" ? 1 : 0), 0);
+  const fx = [["APROVADO","c-ok","Conferidos (OB aprovado)"],["ENVIADO","c-env","Aguardando aprovação"],["EM_COLETA","c-col","Em coleta ou devolvidos"],["PENDENTE","c-pend","Sem OB"]];
+  const pend = it.filter(x => x.sit == "PENDENTE").sort((a, b) => b.qtd - a.qtd || (a.cod_m < b.cod_m ? -1 : 1));
+  const linhaPend = x => `<div class="pend"><div><b>${esc(x.sap.join(" · ") || x.cod_m)}</b>${x.sap.length ? ` <span class="small">${esc(x.cod_m)}</span>` : ""}
+      <div class="small">${esc(x.descricao || "")}</div></div><div class="q">${fmt(x.qtd, Number(x.qtd) % 1 ? 1 : 0)} UN</div></div>`;
+  quadro({titulo:CAMPANHA, voltar:"inicio", html:`<div class="pg">
+    <div class="card">
+      <div class="grande">${pct(pc("APROVADO"))}</div>
+      <div class="sub">${fmt(c.APROVADO)} de ${fmt(n)} códigos ${CAMPANHA} em estoque com OB aprovado</div>
+      <div class="barra">${fx.filter(f => f[0] != "PENDENTE").map(f => `<i class="${f[1]}" style="width:${pc(f[0])}%" title="${f[2]}"></i>`).join("")}</div>
+      <div class="leg">${fx.map(f => `<div><i class="${f[1]}"></i>${f[2]}<b>${fmt(c[f[0]])} · ${pct(pc(f[0]))}</b></div>`).join("")}</div>
+    </div>
+    <div class="nums" style="margin-bottom:12px">
+      <div class="num"><b>${fmt(n)}</b><span>códigos no escopo</span></div>
+      <div class="num"><b>${fmt(nObs)}</b><span>códigos com OB registrado (${pct(nObs * 100 / n)})</span></div>
+      <div class="num"><b>${fmt(p.nOb)}</b><span>OBs registrados no escopo</span></div>
+      <div class="num"><b>${fmt(c.PENDENTE)}</b><span>códigos sem OB</span></div>
+    </div>
+    <div class="card">
+      <div class="kv"><span>Quantidade em estoque</span><b>${fmt(qTot)} UN</b></div>
+      <div class="kv"><span>Já conferida (OB aprovado)</span><b>${fmt(qOk)} UN · ${pct(qTot ? qOk * 100 / qTot : 0)}</b></div>
+      <div class="kv"><span>Foto do estoque</span><b>${dataHora(p.em)}</b></div>
+    </div>
+    ${pend.length ? `<details><summary>Códigos sem OB (${fmt(pend.length)}), maior quantidade primeiro</summary>${pend.map(linhaPend).join("")}</details>` : ""}
+    <div class="hint">Escopo: códigos com ${CAMPANHA} na descrição no ESTOQUE LOCAL POR LOTE, carregado pelo robô às 09:00. Item que sai do estoque sai do escopo. Um código conta como conferido quando tem pelo menos um OB aprovado, pelo código M ou pelo código SAP.</div>
+  </div>`});
 };
 
 /* ---------- Novo: digitar o código da etiqueta ---------- */
